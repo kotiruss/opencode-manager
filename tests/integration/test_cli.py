@@ -90,6 +90,60 @@ def test_add_duplicate_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     assert "уже есть" in capsys.readouterr().err
 
 
+def test_add_accepts_extra_quotes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_dir = _make_project_dir(tmp_path, "demo")
+
+    raw = f'  "{project_dir}" "  '
+    assert main([*_base_args(tmp_path), "add", raw]) == 0
+    assert _read_state(tmp_path)["projects"][0]["path"] == str(project_dir.resolve())
+
+
+def test_add_accepts_file_uri(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_dir = _make_project_dir(tmp_path, "demo")
+
+    assert main([*_base_args(tmp_path), "add", project_dir.as_uri()]) == 0
+    assert _read_state(tmp_path)["projects"][0]["path"] == str(project_dir.resolve())
+
+
+def test_add_expands_powershell_environment(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_dir = _make_project_dir(tmp_path, "demo")
+    monkeypatch.setenv("OPM_TEST_PROJECT", str(project_dir))
+
+    assert main([*_base_args(tmp_path), "add", "$env:OPM_TEST_PROJECT"]) == 0
+    assert _read_state(tmp_path)["projects"][0]["path"] == str(project_dir.resolve())
+
+
+def test_add_duplicate_path_variant(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_dir = _make_project_dir(tmp_path)
+
+    assert main([*_base_args(tmp_path), "add", str(project_dir)]) == 0
+    capsys.readouterr()
+    assert main([*_base_args(tmp_path), "add", project_dir.as_uri()]) == 1
+    assert "уже есть" in capsys.readouterr().err
+
+
+def test_edit_target_path_variant(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_dir = _make_project_dir(tmp_path, "demo")
+    assert main([*_base_args(tmp_path), "add", str(project_dir), "--name", "Demo"]) == 0
+    capsys.readouterr()
+
+    target = f'"{project_dir}" "'
+    assert main([*_base_args(tmp_path), "edit", target, "--name", "Renamed"]) == 0
+    assert _read_state(tmp_path)["projects"][0]["name"] == "Renamed"
+
+
 def test_edit_without_changes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -174,6 +228,28 @@ def test_launch_unsaved_directory(
     actual_cwd = Path(cwd_file.read_text(encoding="utf-8").strip())
     assert actual_cwd.resolve() == project_dir.resolve()
     assert not (tmp_path / "state" / "projects.json").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Runs a Windows .cmd stub")
+def test_launch_unsaved_path_variant(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_dir = _make_project_dir(tmp_path, "unsaved")
+    fake, cwd_file, _ = _write_fake_opencode(tmp_path)
+
+    code = main(
+        [
+            *_base_args(tmp_path),
+            "--opencode",
+            str(fake),
+            "launch",
+            project_dir.as_uri(),
+        ]
+    )
+
+    assert code == 7
+    actual_cwd = Path(cwd_file.read_text(encoding="utf-8").strip())
+    assert actual_cwd.resolve() == project_dir.resolve()
 
 
 def test_log_file_created(tmp_path: Path) -> None:

@@ -13,7 +13,12 @@ from .input import get_key
 
 PAGE_SIZE = 9
 CANCEL_KEY = "0"
+_CANCEL_STRIP = " \t\r\n\"'`"
 YES_ANSWERS = ("y", "yes", "д", "да")
+
+
+def _is_cancel(raw: str) -> bool:
+    return raw.strip(_CANCEL_STRIP) == CANCEL_KEY
 
 
 def page_count(total: int, page_size: int = PAGE_SIZE) -> int:
@@ -121,7 +126,7 @@ def _read_path(
 ) -> Path | None:
     while True:
         raw = input(prompt).strip()
-        if raw == CANCEL_KEY:
+        if _is_cancel(raw):
             return None
         if not raw:
             if default is not None:
@@ -141,7 +146,7 @@ def _read_name(
 ) -> str | None:
     while True:
         raw = input(prompt).strip()
-        if raw == CANCEL_KEY:
+        if _is_cancel(raw):
             return None
         if not raw:
             if default is not None:

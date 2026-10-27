@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -23,6 +22,7 @@ from .services.projects import (
 )
 from .services.validator import (
     ValidationError,
+    normalize_project_path,
     validate_project_name,
     validate_project_path,
 )
@@ -245,9 +245,12 @@ def _handle_remove(
     return 0
 
 
-def _as_path(raw: str) -> Path:
-    cleaned = raw.strip().strip('"').strip("'")
-    return Path(os.path.expandvars(os.path.expanduser(cleaned)))
+def _unsaved_path(raw: str) -> Path | None:
+    try:
+        path = normalize_project_path(raw)
+    except ValidationError:
+        return None
+    return path if path.is_dir() else None
 
 
 def _resolve_launch_target(
@@ -256,11 +259,10 @@ def _resolve_launch_target(
 ) -> tuple[str | None, Path, str]:
     try:
         project = service.resolve_target(target)
-    except ProjectLookupError:
-        candidate = _as_path(target)
-        if not candidate.is_dir():
-            raise
-        path = candidate.resolve()
+    except ProjectLookupError as lookup_error:
+        path = _unsaved_path(target)
+        if path is None:
+            raise lookup_error from None
         name = path.name or str(path).rstrip("\\/") or "project"
         return (None, path, name)
     return (project.id, Path(project.path), project.name)

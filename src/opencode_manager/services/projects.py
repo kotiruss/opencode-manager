@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..storage.json_store import JsonStore
+from .validator import ValidationError, normalize_project_path
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,17 @@ class ProjectLookupError(Exception):
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _path_key(value: str | Path) -> str:
+    return os.path.normcase(str(value))
+
+
+def _normalized_path_key(value: str | Path) -> str | None:
+    try:
+        return _path_key(normalize_project_path(value))
+    except ValidationError:
+        return None
 
 
 def _safe_project(raw: Any) -> Project | None:
@@ -123,9 +135,12 @@ class ProjectService:
         return None
 
     def find_by_path(self, path: Path | str) -> Project | None:
-        target = os.path.normcase(str(path))
+        target = _normalized_path_key(path)
+        if target is None:
+            return None
         for item in self._data["projects"]:
-            if os.path.normcase(item["path"]) == target:
+            stored = _normalized_path_key(item["path"]) or _path_key(item["path"])
+            if stored == target:
                 return Project(**item)
         return None
 
@@ -190,12 +205,14 @@ class ProjectService:
         projects = self.projects
         matches = [project for project in projects if project.id == query]
         if not matches:
-            normalized = os.path.normcase(os.path.expandvars(os.path.expanduser(query)))
-            matches = [
-                project
-                for project in projects
-                if os.path.normcase(os.path.expanduser(project.path)) == normalized
-            ]
+            target_path = _normalized_path_key(query)
+            if target_path is not None:
+                matches = [
+                    project
+                    for project in projects
+                    if (_normalized_path_key(project.path) or _path_key(project.path))
+                    == target_path
+                ]
         if not matches:
             matches = [
                 project

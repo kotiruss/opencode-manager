@@ -53,6 +53,28 @@ D     удалить проект
 После выхода из `opencode` снова открывается меню этого же процесса. Закрывать
 терминал или запускать новую консоль не нужно.
 
+## Форматы путей
+
+Путь можно вводить в разных видах; лишние кавычки, пробелы и повторные
+разделители нормализуются:
+
+```text
+D:\projects\demo
+"D:\projects\demo"          кавычки из Explorer
+D:\\projects\\demo          экранированные backslash
+D:/projects/demo            forward slash
+file:///D:/projects/demo    file URI
+%USERPROFILE%\projects\demo
+$env:USERPROFILE\projects\demo
+~/projects/demo
+\\server\share\demo         UNC
+/mnt/d/projects/demo        путь WSL
+.                           текущая папка
+..                          родительская папка
+```
+
+`0` (в том числе `"0"`) отменяет ввод.
+
 ## Команды
 
 ```text

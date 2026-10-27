@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,38 @@ def test_add_persists_and_find_by_path(tmp_path: Path) -> None:
     reloaded = _service(tmp_path)
     assert [item.name for item in reloaded.projects] == ["Alpha"]
     assert reloaded.projects[0].path == str(project_dir)
+
+
+def test_find_by_path_accepts_variants(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    project_dir = _make_project_dir(tmp_path, "alpha")
+    project = service.add(project_dir, "Alpha")
+
+    assert service.find_by_path(f'"{project_dir}"') == project
+    assert service.find_by_path(f'"{project_dir}" "') == project
+    assert service.find_by_path(project_dir.as_uri()) == project
+    assert service.find_by_path(str(project_dir).replace("\\", "/")) == project
+    if os.name == "nt":
+        raw = str(project_dir).replace("\\", "\\\\")
+        assert service.find_by_path(raw) == project
+
+
+def test_resolve_target_accepts_path_variants(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = _service(tmp_path)
+    project_dir = _make_project_dir(tmp_path, "alpha")
+    project = service.add(project_dir, "Alpha")
+
+    assert service.resolve_target(f'"{project_dir}"') == project
+    assert service.resolve_target(f'"{project_dir}" "') == project
+    assert service.resolve_target(project_dir.as_uri()) == project
+    monkeypatch.setenv("OPM_TEST_DIR", str(project_dir))
+    assert service.resolve_target("$env:OPM_TEST_DIR") == project
+    if os.name == "nt":
+        raw = str(project_dir).replace("\\", "\\\\")
+        assert service.resolve_target(raw) == project
 
 
 def test_update_changes_name_and_path(tmp_path: Path) -> None:
