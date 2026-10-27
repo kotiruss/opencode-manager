@@ -120,6 +120,8 @@ class App:
         except KeyboardInterrupt:
             print()
             return
+        finally:
+            self.console.reset_terminal()
 
         self.projects.mark_launched(project.id)
         if code != 0:

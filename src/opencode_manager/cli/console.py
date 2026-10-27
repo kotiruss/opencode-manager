@@ -10,6 +10,8 @@ ANSI_YELLOW = "\033[33m"
 ANSI_CYAN = "\033[36m"
 ANSI_BOLD = "\033[1m"
 CLEAR_SCREEN = "\033[2J\033[H"
+EXIT_ALTERNATE_SCREEN = "\033[?1049l"
+SHOW_CURSOR = "\033[?25h"
 
 
 def _supports_ansi() -> bool:
@@ -58,6 +60,15 @@ class Console:
             return
         sys.stdout.write(CLEAR_SCREEN)
         sys.stdout.flush()
+
+    def reset_terminal(self) -> None:
+        try:
+            if not _supports_ansi():
+                return
+            sys.stdout.write(f"{EXIT_ALTERNATE_SCREEN}{SHOW_CURSOR}{ANSI_RESET}")
+            sys.stdout.flush()
+        except (OSError, ValueError):
+            pass
 
     def header(self, text: str) -> None:
         print(self._style(text, ANSI_BOLD))

@@ -32,7 +32,7 @@ def _read_state(tmp_path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _write_fake_opencode(tmp_path: Path) -> tuple[Path, Path, Path]:
+def _write_fake_opencode(tmp_path: Path, exit_code: int = 7) -> tuple[Path, Path, Path]:
     cwd_file = tmp_path / "cwd.txt"
     args_file = tmp_path / "args.txt"
     fake = tmp_path / "opencode.cmd"
@@ -40,7 +40,7 @@ def _write_fake_opencode(tmp_path: Path) -> tuple[Path, Path, Path]:
         "@echo off\r\n"
         f'cd > "{cwd_file}"\r\n'
         f'echo %* > "{args_file}"\r\n'
-        "exit /b 7\r\n",
+        f"exit /b {exit_code}\r\n",
         encoding="utf-8",
     )
     return (fake, cwd_file, args_file)
@@ -250,6 +250,26 @@ def test_launch_unsaved_path_variant(
     assert code == 7
     actual_cwd = Path(cwd_file.read_text(encoding="utf-8").strip())
     assert actual_cwd.resolve() == project_dir.resolve()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Runs a Windows .cmd stub")
+def test_menu_returns_after_opencode_exit(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_dir = _make_project_dir(tmp_path, "demo")
+    fake, _, _ = _write_fake_opencode(tmp_path, exit_code=0)
+    assert main([*_base_args(tmp_path), "add", str(project_dir), "--name", "Demo"]) == 0
+    capsys.readouterr()
+
+    keys = iter(["1", "0"])
+    monkeypatch.setattr("opencode_manager.cli.menus.get_key", lambda: next(keys))
+
+    assert main([*_base_args(tmp_path), "--opencode", str(fake)]) == 0
+    output = capsys.readouterr().out
+    assert output.count("Менеджер проектов opencode") == 2
+    assert _read_state(tmp_path)["projects"][0]["launch_count"] == 1
 
 
 def test_log_file_created(tmp_path: Path) -> None:
