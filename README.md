@@ -145,6 +145,15 @@ the cleanup, which is why the launch-side flush/reset is always performed too.
 - A human `Allow once` is still an authorization decision. The model's explanation is advisory and may be incomplete or wrong.
 - This is a permission-review workflow, not an operating-system sandbox. OpenCode, the plugin, and commands still run with the Windows user's permissions. It reduces accidental approvals; it cannot guarantee protection from all malicious or dynamically generated code.
 
+## PI Harness intermission (off by default)
+
+`scripts/pi-harness-timer.json` with `"enabled": true` makes OPM show a
+full-screen countdown about a second after the launch succeeded; `"enabled":
+false`, a missing file or a broken one means nothing happens. The countdown is a
+separate detached process from `scripts/pi-harness-timer.py`, so OPM neither
+waits for it nor closes it, and it can still be started by hand. See
+`scripts/README.md`.
+
 ## Setup
 
 Run `setup_venv.bat` to create the local environment and install OPM, including the Dotenvx SDK. Then launch with `start.bat`, `start_wt.bat`, or `bin\opm.cmd`.

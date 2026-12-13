@@ -14,6 +14,7 @@ from .auditor import (
     AuditorSetupError,
     remove_global_plugin,
 )
+from .harness_timer import start_after_launch
 from .processes import ProcessTree
 from .terminal_state import (
     install_exit_cleanup,
@@ -432,7 +433,15 @@ def launch_opencode(
             raise LaunchError(f"Не удалось подготовить аудит команд: {exc}") from exc
 
     try:
-        return _run(command, project_path, environment, on_start, auditor)
+        # The optional PI Harness intermission is scheduled here, in the one funnel
+        # every launch goes through. It is off unless scripts/pi-harness-timer.json
+        # says "enabled": true, and it never raises, so a missing animation cannot
+        # disturb an already running opencode.
+        def started() -> None:
+            start_after_launch()
+            _notify_started(on_start)
+
+        return _run(command, project_path, environment, started, auditor)
     finally:
         if auditor is not None:
             auditor.close()

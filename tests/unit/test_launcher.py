@@ -323,6 +323,58 @@ def test_on_start_runs_after_spawn_before_wait(
     assert events == ["spawn", "start", "wait"]
 
 
+def test_intermission_is_scheduled_after_a_successful_spawn(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_dir, binary = _prepare_launch(tmp_path)
+    events: list[str] = []
+
+    def fake_popen(command: list[str], **kwargs: object) -> _FakeProcess:
+        events.append("spawn")
+        return _FakeProcess(events, code=0)
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(
+        launcher, "start_after_launch", lambda: events.append("intermission")
+    )
+    _stub_supported_version(monkeypatch)
+
+    launch_opencode(
+        project_dir,
+        binary=str(binary),
+        on_start=lambda: events.append("start"),
+        enable_auditor=False,
+    )
+
+    assert events == ["spawn", "intermission", "start", "wait"]
+
+
+def test_intermission_not_scheduled_when_spawn_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_dir, binary = _prepare_launch(tmp_path)
+    events: list[str] = []
+
+    def failing_popen(command: list[str], **kwargs: object) -> _FakeProcess:
+        raise OSError("cannot start")
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", failing_popen)
+    monkeypatch.setattr(
+        launcher, "start_after_launch", lambda: events.append("intermission")
+    )
+
+    with pytest.raises(LaunchError):
+        launch_opencode(
+            project_dir,
+            binary=str(binary),
+            enable_auditor=False,
+        )
+
+    assert events == []
+
+
 def test_on_start_failure_does_not_cancel_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

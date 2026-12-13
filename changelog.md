@@ -268,3 +268,32 @@
   showed both links and closed itself; `pytest -q` unchanged.
 - Follow-up: the timer is intentionally not wired into OPM startup.
 
+### OPM-011 — intermission timer actually starts with OPM
+
+- The timer from OPM-010's follow-up ("intentionally not wired into OPM
+  startup") was unreachable in practice: with `"enabled": true` in
+  `scripts/pi-harness-timer.json` OPM started as usual and nothing covered the
+  screen. Nothing in `src/`, `bin/` or the `.bat` files referenced the script.
+- `src/opencode_manager/harness_timer.py` (new): reads the config (only an
+  explicit `"enabled": true` counts, anything else means off), and about a
+  second after a successful launch spawns `scripts/pi-harness-timer.py` with the
+  same interpreter, detached (`DETACHED_PROCESS` + `CREATE_NEW_PROCESS_GROUP`),
+  with DEVNULL stdio and OPM's environment minus anything that looks like a
+  credential. Failures are logged, never raised: a missing animation must not
+  disturb a running opencode.
+- `launcher.py`: the hook sits in `launch_opencode`, the one funnel every launch
+  path uses (CLI `opm launch` and the TUI), inside the guarded `on_start` — i.e.
+  only after the process really spawned, not when the launch failed.
+- `scripts/pi-harness-timer.py`: ruff was failing on it since it was added
+  (17 errors: `%`-format, long lines, unused variable). Formatting only, no
+  behaviour change; `ruff check .` is green again.
+- Docs: `README.md` (short section), `scripts/README.md` (who starts it).
+- Files: `src/opencode_manager/harness_timer.py`,
+  `src/opencode_manager/launcher.py`, `scripts/pi-harness-timer.py`,
+  `tests/unit/test_harness_timer.py`, `tests/unit/test_launcher.py`,
+  `README.md`, `scripts/README.md`, `changelog.md`.
+- Verification: `scripts/verify.ps1` — 397 passed, 5 skipped, ruff clean.
+  Live: `opm launch` with `"enabled": true` and a fake opencode that waits —
+  the countdown appeared ~1 s after launch (screenshot in `logs/screenshots/`),
+  and no window appeared with `"enabled": false`. Shipped config is unchanged
+  (`enabled: false`, `seconds: 30`).
