@@ -1,0 +1,14 @@
+{
+  "enabled": false,
+  "seconds": 30,
+  "links": [
+    {
+      "text": "opencode manager",
+      "url": "https://github.com/kotiruss/opencode-manager"
+    },
+    {
+      "text": "pi project manager",
+      "url": "https://github.com/kotiruss/pi-project-manager"
+    }
+  ]
+}

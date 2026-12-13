@@ -248,3 +248,23 @@
 - Rule: read `pipeline.md` before work, mark a claimed task `IN PROGRESS`,
   and move completed tasks here with date, changes, files, tests, and
   follow-up notes.
+
+### 2026-12-13 — optional pi-harness intermission timer
+
+- Added `scripts/pi-harness-timer.py` and `scripts/pi-harness-timer.json`:
+  a full-screen always-on-top countdown that covers OPM and closes itself.
+  It is a joke, not a lock: no process is killed, no API is called, and the
+  mouse keeps working.
+- Disabled by default. The script exits immediately unless the config next to
+  it says `"enabled": true`; a missing, unreadable or malformed config also
+  counts as disabled. `--status` prints the effective settings.
+- The window ignores Escape, Alt+F4 and the close button, beeps once per
+  second, and shows two clickable links: the opencode-manager repository and
+  the pi-project-manager repository.
+- Files: `scripts/pi-harness-timer.py`, `scripts/pi-harness-timer.json`,
+  `scripts/README.md`, `changelog.md`.
+- Verification: `python -m py_compile` clean; run with the shipped config
+  exits 0 without showing a window; run with `enabled: true` for 8 seconds
+  showed both links and closed itself; `pytest -q` unchanged.
+- Follow-up: the timer is intentionally not wired into OPM startup.
+
