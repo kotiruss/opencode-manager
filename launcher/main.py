@@ -132,7 +132,11 @@ def cmd_status(layout, config, log) -> int:
 
 def cmd_check(layout, config, log) -> int:
     header(layout, config)
-    candidate, reason = update.check(layout, config, log)
+    try:
+        candidate, reason = update.check(layout, config, log)
+    except GitHubError as exc:
+        print(ui.paint(f'  проверка не удалась: {exc}', 'red'))
+        return EXIT_UPDATE
     if candidate is None:
         print(ui.paint(f'  новых версий нет ({reason})', 'green'))
         return EXIT_OK

@@ -111,13 +111,20 @@ class GitHub:
         return list(self._json(f'{self.api_base}/repos/{self.repo}/releases?per_page={limit}') or [])
 
     def latest(self, branch: str = 'main') -> Candidate | None:
-        """Newest installable version, or None when the repository has nothing yet."""
+        """Newest installable version, or None when the repository really has nothing.
+
+        A repository that cannot be read at all (private without a token) is an error,
+        not "nothing to update": telling the user "новых версий нет" would hide the
+        missing access behind a green message.
+        """
+        release_error: GitHubError | None = None
         try:
             entries = self.releases()
         except GitHubError as exc:
             if self.log:
                 self.log.warn(f'список релизов недоступен: {exc}')
             entries = []
+            release_error = exc
 
         for entry in entries:
             if entry.get('draft'):
@@ -126,7 +133,19 @@ class GitHub:
                 continue
             return self._from_release(entry)
 
-        return self._from_commit(branch)
+        try:
+            return self._from_commit(branch)
+        except GitHubError as exc:
+            if self.log:
+                self.log.warn(f'коммит ветки {branch} недоступен: {exc}')
+            if not self.token:
+                raise GitHubError(
+                    f'репозиторий {self.repo} недоступен: не найден или приватный. '
+                    'Для приватного задайте GITHUB_TOKEN (или GH_TOKEN) в окружении'
+                ) from exc
+            if release_error is not None:
+                raise release_error
+            return None
 
     def _from_release(self, entry: dict) -> Candidate:
         tag = str(entry.get('tag_name') or entry.get('name') or '')
@@ -152,12 +171,7 @@ class GitHub:
         )
 
     def _from_commit(self, branch: str) -> Candidate | None:
-        try:
-            payload = self._json(f'{self.api_base}/repos/{self.repo}/commits/{branch}')
-        except GitHubError as exc:
-            if self.log:
-                self.log.warn(f'коммит ветки {branch} недоступен: {exc}')
-            return None
+        payload = self._json(f'{self.api_base}/repos/{self.repo}/commits/{branch}')
         sha = str(payload.get('sha') or '')
         if not sha:
             return None
