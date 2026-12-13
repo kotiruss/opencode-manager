@@ -65,14 +65,14 @@ def load_config():
                 json.dump(DEFAULT_CONFIG, handle, ensure_ascii=False, indent=2)
             return dict(DEFAULT_CONFIG), True
         except OSError as exc:
-            say("config was not created: %r" % (exc,))
+            say(f"config was not created: {exc!r}")
             return dict(DEFAULT_CONFIG), False
 
     try:
-        with open(CONFIG_PATH, "r", encoding="utf-8") as handle:
+        with open(CONFIG_PATH, encoding="utf-8") as handle:
             data = json.load(handle)
     except (OSError, ValueError) as exc:
-        say("config is unreadable (%r) - treated as disabled" % (exc,))
+        say(f"config is unreadable ({exc!r}) - treated as disabled")
         return dict(DEFAULT_CONFIG), False
 
     if not isinstance(data, dict):
@@ -85,12 +85,13 @@ def load_config():
 
 
 def show_status(config):
-    say("config : %s" % CONFIG_PATH)
-    say("enabled: %s" % ("true" if config.get("enabled") is True else "false"))
-    say("seconds: %s" % config.get("seconds"))
+    say(f"config : {CONFIG_PATH}")
+    enabled_text = "true" if config.get("enabled") is True else "false"
+    say(f"enabled: {enabled_text}")
+    say(f"seconds: {config.get('seconds')}")
     for link in config.get("links") or []:
         if isinstance(link, dict) and link.get("url"):
-            say("link   : %s -> %s" % (link.get("text"), link.get("url")))
+            say(f"link   : {link.get('text')} -> {link.get('url')}")
 
 
 def run(seconds, links):
@@ -102,10 +103,12 @@ def run(seconds, links):
 
     screen_w = root.winfo_screenwidth()
     screen_h = root.winfo_screenheight()
-    root.geometry("%dx%d+0+0" % (screen_w, screen_h))
+    root.geometry(f"{screen_w}x{screen_h}+0+0")
     root.protocol("WM_DELETE_WINDOW", lambda: None)
 
-    canvas = tk.Canvas(root, width=screen_w, height=screen_h, bg=BG, highlightthickness=0)
+    canvas = tk.Canvas(
+        root, width=screen_w, height=screen_h, bg=BG, highlightthickness=0
+    )
     canvas.pack(fill="both", expand=True)
 
     big_font = ("Segoe UI", max(34, screen_h // 12), "bold")
@@ -131,7 +134,10 @@ def run(seconds, links):
     )
     canvas.create_text(
         screen_w // 2, int(screen_h * 0.70),
-        text="ядро из четырёх инструментов · задача в среднем на 10% дешевле · sandbox на уровне ОС",
+        text=(
+            "ядро из четырёх инструментов · задача в среднем на 10% дешевле · "
+            "sandbox на уровне ОС"
+        ),
         fill=MUTED, font=small_font, justify="center",
     )
 
@@ -147,22 +153,30 @@ def run(seconds, links):
             fill=LINK, font=link_font, justify="center",
         )
         label_ids.append(item)
-        canvas.tag_bind(item, "<Button-1>", lambda event, target=url: webbrowser.open(target))
+        canvas.tag_bind(
+            item, "<Button-1>", lambda event, target=url: webbrowser.open(target)
+        )
         canvas.tag_bind(item, "<Enter>", lambda event: canvas.configure(cursor="hand2"))
         canvas.tag_bind(item, "<Leave>", lambda event: canvas.configure(cursor=""))
 
-    footer = canvas.create_text(
+    canvas.create_text(
         screen_w // 2, int(screen_h * 0.90),
-        text="Ссылки открываются мышкой. Escape и Alt+F4 не работают: окно закроется само через %d секунд."
-        % seconds,
+        text=(
+            "Ссылки открываются мышкой. Escape и Alt+F4 не работают: окно "
+            f"закроется само через {seconds} секунд."
+        ),
         fill=MUTED, font=small_font, justify="center",
     )
 
     bar_left = int(screen_w * 0.2)
     bar_right = int(screen_w * 0.8)
     bar_y = int(screen_h * 0.95)
-    canvas.create_rectangle(bar_left, bar_y, bar_right, bar_y + 10, fill="#141a20", width=0)
-    bar = canvas.create_rectangle(bar_left, bar_y, bar_left, bar_y + 10, fill=FG, width=0)
+    canvas.create_rectangle(
+        bar_left, bar_y, bar_right, bar_y + 10, fill="#141a20", width=0
+    )
+    bar = canvas.create_rectangle(
+        bar_left, bar_y, bar_left, bar_y + 10, fill=FG, width=0
+    )
 
     for sequence in ("<Escape>", "<Alt-F4>", "<F4>", "<Control-w>"):
         root.bind(sequence, lambda event: "break")
@@ -214,10 +228,13 @@ def main(argv):
         return 0
 
     if created:
-        say("config created with enabled=false: %s" % CONFIG_PATH)
+        say(f"config created with enabled=false: {CONFIG_PATH}")
 
     if config.get("enabled") is not True:
-        say("disabled: set \"enabled\": true in %s to show the timer" % CONFIG_PATH)
+        say(
+            'disabled: set "enabled": true in '
+            f"{CONFIG_PATH} to show the timer"
+        )
         return 0
 
     seconds = DEFAULT_CONFIG["seconds"]
