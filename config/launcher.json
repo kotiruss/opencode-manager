@@ -1,0 +1,11 @@
+{
+    "repo":  "kotiruss/opencode-manager",
+    "branch":  "main",
+    "run":  "cmd /c start.bat",
+    "title":  "OpenCode Manager",
+    "check_updates":  true,
+    "auto_check_on_start":  true,
+    "pinned_version":  null,
+    "max_versions_to_keep":  5,
+    "request_timeout":  30
+}

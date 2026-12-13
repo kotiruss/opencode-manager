@@ -29,3 +29,8 @@ data/temp/*
 !data/temp/.gitkeep
 data/media/*
 !data/media/.gitkeep
+
+# launcher: versions, pointer and logs are local runtime state
+/versions/
+/current/
+/logs/
