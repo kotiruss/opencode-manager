@@ -3,21 +3,25 @@ from __future__ import annotations
 import logging
 import os
 import uuid
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
-from ..storage.json_store import JsonStore
+from ..storage.json_store import JsonStore, StoreError
 from .validator import ValidationError, normalize_project_path
 
 logger = logging.getLogger(__name__)
 
+DATA_VERSION = 2
 DEFAULT_DATA: dict[str, Any] = {
-    "version": 1,
+    "version": DATA_VERSION,
     "projects": [],
     "last_selected_id": None,
 }
+
+T = TypeVar("T")
 
 
 @dataclass
@@ -28,9 +32,14 @@ class Project:
     created_at: str
     last_used_at: str | None = None
     launch_count: int = 0
+    args: list[str] = field(default_factory=list)
 
 
 class ProjectLookupError(Exception):
+    pass
+
+
+class ProjectExistsError(Exception):
     pass
 
 
@@ -73,6 +82,11 @@ def _safe_project(raw: Any) -> Project | None:
         launch_count = 0
     if launch_count < 0:
         launch_count = 0
+    raw_args = raw.get("args")
+    if isinstance(raw_args, list):
+        args = [item for item in raw_args if isinstance(item, str)]
+    else:
+        args = []
     return Project(
         id=project_id,
         name=name,
@@ -80,81 +94,152 @@ def _safe_project(raw: Any) -> Project | None:
         created_at=created_at,
         last_used_at=last_used_at,
         launch_count=launch_count,
+        args=args,
     )
+
+
+def _raw_id(raw: Any) -> str | None:
+    if not isinstance(raw, dict):
+        return None
+    value = raw.get("id")
+    return value if isinstance(value, str) and value else None
 
 
 class ProjectService:
     def __init__(self, store: JsonStore) -> None:
         self._store = store
-        data = store.load()
+        self._signature: tuple[int, int] | None = None
+        self._data: dict[str, Any] = {}
+        self._reload()
+
+    def _prepare(self, data: Any) -> dict[str, Any]:
         if not isinstance(data, dict):
-            logger.warning(
-                "projects.json: ожидался объект, получен %s", type(data).__name__
+            raise StoreError(
+                f"{self._store.path}: ожидался объект JSON, "
+                f"получен {type(data).__name__}"
             )
-            data = {}
         raw_projects = data.get("projects")
-        projects: list[Project] = []
-        if isinstance(raw_projects, list):
-            for item in raw_projects:
-                project = _safe_project(item)
-                if project is None:
-                    logger.warning("projects.json: пропущена некорректная запись")
-                    continue
-                projects.append(project)
-        elif raw_projects is not None:
-            logger.warning("projects.json: поле projects должно быть списком")
-        last_selected_id = data.get("last_selected_id")
-        if not isinstance(last_selected_id, str):
-            last_selected_id = None
-        if last_selected_id is not None and not any(
-            project.id == last_selected_id for project in projects
-        ):
-            last_selected_id = None
-        self._data: dict[str, Any] = {
-            "version": 1,
-            "projects": [asdict(project) for project in projects],
-            "last_selected_id": last_selected_id,
+        if raw_projects is None:
+            data["projects"] = []
+        elif not isinstance(raw_projects, list):
+            raise StoreError(f"{self._store.path}: поле projects должно быть списком")
+        self._migrate(data)
+        data.setdefault("last_selected_id", None)
+        valid_ids = {
+            project.id
+            for item in data["projects"]
+            if (project := _safe_project(item)) is not None
         }
+        if data["last_selected_id"] not in valid_ids:
+            data["last_selected_id"] = None
+        return data
+
+    def _migrate(self, data: dict[str, Any]) -> None:
+        """Приводит данные к текущему формату только в памяти."""
+        version = data.get("version", 1)
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise StoreError(
+                f"{self._store.path}: некорректная версия данных: {version!r}"
+            )
+        if version > DATA_VERSION:
+            raise StoreError(
+                f"{self._store.path}: файл создан более новой версией opm "
+                f"(формат {version}, поддерживается до {DATA_VERSION}). "
+                "Обновите opm; файл не изменён."
+            )
+        data["version"] = DATA_VERSION
+
+    def _reload(self) -> None:
+        signature = self._store.signature()
+        self._data = self._prepare(self._store.load())
+        self._signature = signature
+
+    def reload(self) -> None:
+        """Принудительно перечитывает файл (под блокировкой записи)."""
+        with self._store.locked():
+            self._reload()
+
+    def refresh(self) -> bool:
+        """Перечитывает файл, только если его изменил другой экземпляр."""
+        if self._store.signature() == self._signature:
+            return False
+        self.reload()
+        return True
+
+    def _transaction(self, mutate: Callable[[], T], *, backup: bool = True) -> T:
+        with self._store.locked():
+            self._reload()
+            result = mutate()
+            try:
+                self._store.save(self._data, backup=backup)
+            except StoreError:
+                self._reload()
+                raise
+            self._signature = self._store.signature()
+            return result
+
+    def _find_raw(self, project_id: str) -> dict[str, Any] | None:
+        for item in self._data["projects"]:
+            if _raw_id(item) == project_id:
+                return item
+        return None
 
     @property
     def projects(self) -> list[Project]:
-        return [Project(**item) for item in self._data["projects"]]
+        result: list[Project] = []
+        for item in self._data["projects"]:
+            project = _safe_project(item)
+            if project is not None:
+                result.append(project)
+        return result
 
     @property
     def last_selected_id(self) -> str | None:
         value = self._data.get("last_selected_id")
         return value if isinstance(value, str) else None
 
-    def save(self) -> None:
-        self._store.save(self._data)
-
     def get(self, project_id: str) -> Project | None:
-        for item in self._data["projects"]:
-            if item["id"] == project_id:
-                return Project(**item)
-        return None
+        raw = self._find_raw(project_id)
+        return _safe_project(raw) if raw is not None else None
 
     def find_by_path(self, path: Path | str) -> Project | None:
         target = _normalized_path_key(path)
         if target is None:
             return None
         for item in self._data["projects"]:
-            stored = _normalized_path_key(item["path"]) or _path_key(item["path"])
+            if not isinstance(item, dict):
+                continue
+            stored_path = item.get("path")
+            if not isinstance(stored_path, str):
+                continue
+            stored = _normalized_path_key(stored_path) or _path_key(stored_path)
             if stored == target:
-                return Project(**item)
+                return _safe_project(item)
         return None
 
-    def add(self, path: Path, name: str) -> Project:
+    def add(
+        self,
+        path: Path,
+        name: str,
+        args: Sequence[str] | None = None,
+    ) -> Project:
         project = Project(
             id=str(uuid.uuid4()),
             name=name,
             path=str(path),
             created_at=_now_iso(),
+            args=list(args or []),
         )
-        self._data["projects"].append(asdict(project))
-        self.save()
+
+        def mutate() -> Project:
+            if self.find_by_path(path) is not None:
+                raise ProjectExistsError(f"Проект с таким путём уже есть: {path}")
+            self._data["projects"].append(asdict(project))
+            return project
+
+        result = self._transaction(mutate)
         logger.info("Добавлен проект %s (%s)", name, path)
-        return project
+        return result
 
     def update(
         self,
@@ -162,41 +247,77 @@ class ProjectService:
         *,
         name: str | None = None,
         path: Path | None = None,
+        args: Sequence[str] | None = None,
     ) -> Project | None:
-        for item in self._data["projects"]:
-            if item["id"] == project_id:
-                if name is not None:
-                    item["name"] = name
-                if path is not None:
-                    item["path"] = str(path)
-                self.save()
-                logger.info("Изменён проект %s", project_id)
-                return Project(**item)
-        return None
+        def mutate() -> Project | None:
+            raw = self._find_raw(project_id)
+            if raw is None:
+                return None
+            if name is not None:
+                raw["name"] = name
+            if path is not None:
+                target = _normalized_path_key(path)
+                if target is not None:
+                    for item in self._data["projects"]:
+                        if not isinstance(item, dict) or _raw_id(item) == project_id:
+                            continue
+                        stored_path = item.get("path")
+                        if not isinstance(stored_path, str):
+                            continue
+                        stored = _normalized_path_key(stored_path) or _path_key(
+                            stored_path
+                        )
+                        if stored == target:
+                            raise ProjectExistsError(
+                                f"Проект с таким путём уже есть: {path}"
+                            )
+                raw["path"] = str(path)
+            if args is not None:
+                raw["args"] = list(args)
+            return _safe_project(raw)
+
+        result = self._transaction(mutate)
+        if result is not None:
+            logger.info("Изменён проект %s", project_id)
+        return result
 
     def delete(self, project_id: str) -> bool:
-        before = len(self._data["projects"])
-        self._data["projects"] = [
-            item for item in self._data["projects"] if item["id"] != project_id
-        ]
-        if len(self._data["projects"]) == before:
-            return False
-        if self._data.get("last_selected_id") == project_id:
-            self._data["last_selected_id"] = None
-        self.save()
-        logger.info("Удалён проект %s", project_id)
-        return True
+        def mutate() -> bool:
+            before = len(self._data["projects"])
+            self._data["projects"] = [
+                item for item in self._data["projects"] if _raw_id(item) != project_id
+            ]
+            if len(self._data["projects"]) == before:
+                return False
+            if self._data.get("last_selected_id") == project_id:
+                self._data["last_selected_id"] = None
+            return True
 
-    def mark_launched(self, project_id: str) -> None:
-        for item in self._data["projects"]:
-            if item["id"] == project_id:
-                item["last_used_at"] = _now_iso()
-                item["launch_count"] = int(item.get("launch_count", 0)) + 1
-                self._data["last_selected_id"] = project_id
-                self.save()
-                logger.info("Запущен проект %s", item["name"])
-                return
-        logger.warning("mark_launched: проект %s не найден", project_id)
+        result = self._transaction(mutate)
+        if result:
+            logger.info("Удалён проект %s", project_id)
+        return result
+
+    def mark_launched(self, project_id: str) -> bool:
+        def mutate() -> bool:
+            raw = self._find_raw(project_id)
+            if raw is None:
+                return False
+            raw["last_used_at"] = _now_iso()
+            try:
+                count = int(raw.get("launch_count", 0))
+            except (TypeError, ValueError):
+                count = 0
+            raw["launch_count"] = max(0, count) + 1
+            self._data["last_selected_id"] = project_id
+            return True
+
+        result = self._transaction(mutate, backup=False)
+        if result:
+            logger.info("Запущен проект %s", project_id)
+        else:
+            logger.warning("mark_launched: проект %s не найден", project_id)
+        return result
 
     def resolve_target(self, target: str) -> Project:
         query = target.strip()

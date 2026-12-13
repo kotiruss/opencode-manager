@@ -138,8 +138,8 @@ def normalize_project_path(value: str | Path) -> Path:
         except (OSError, ValueError) as exc:
             raise ValidationError(f"Некорректный путь: {exc}") from exc
     try:
-        return path.resolve()
-    except (OSError, RuntimeError) as exc:
+        return Path(os.path.abspath(path))
+    except (OSError, RuntimeError, ValueError) as exc:
         raise ValidationError(f"Некорректный путь: {exc}") from exc
 
 

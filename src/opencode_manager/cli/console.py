@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import os
 import sys
 
@@ -12,6 +13,7 @@ ANSI_BOLD = "\033[1m"
 CLEAR_SCREEN = "\033[2J\033[H"
 EXIT_ALTERNATE_SCREEN = "\033[?1049l"
 SHOW_CURSOR = "\033[?25h"
+UTF8_CODEPAGE = 65001
 
 
 def _supports_ansi() -> bool:
@@ -33,17 +35,53 @@ def _supports_ansi() -> bool:
 class Console:
     def __init__(self, no_color: bool = False) -> None:
         self.use_color = not no_color and _supports_ansi()
+        self._old_output_cp: int | None = None
+        self._old_input_cp: int | None = None
         self._setup_codepage()
 
-    @staticmethod
-    def _setup_codepage() -> None:
+    def _setup_codepage(self) -> None:
         if os.name != "nt":
             return
         try:
             import ctypes
 
-            ctypes.windll.kernel32.SetConsoleOutputCP(65001)  # type: ignore[attr-defined]
-            ctypes.windll.kernel32.SetConsoleCP(65001)  # type: ignore[attr-defined]
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            output_cp = int(kernel32.GetConsoleOutputCP())
+            input_cp = int(kernel32.GetConsoleCP())
+            if output_cp:
+                self._old_output_cp = output_cp
+                kernel32.SetConsoleOutputCP(UTF8_CODEPAGE)
+            if input_cp:
+                self._old_input_cp = input_cp
+                kernel32.SetConsoleCP(UTF8_CODEPAGE)
+            if self._old_output_cp is not None or self._old_input_cp is not None:
+                atexit.register(self._restore_codepage)
+        except Exception:
+            pass
+
+    def _restore_codepage(self) -> None:
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            if self._old_output_cp is not None:
+                kernel32.SetConsoleOutputCP(self._old_output_cp)
+            if self._old_input_cp is not None:
+                kernel32.SetConsoleCP(self._old_input_cp)
+        except Exception:
+            pass
+
+    def ensure_codepage(self) -> None:
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            kernel32.SetConsoleOutputCP(UTF8_CODEPAGE)
+            kernel32.SetConsoleCP(UTF8_CODEPAGE)
         except Exception:
             pass
 

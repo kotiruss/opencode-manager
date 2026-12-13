@@ -1,28 +1,21 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path
 
-from ..launcher import LaunchError, OpencodeNotFoundError, launch_opencode
-from ..services.projects import Project, ProjectService
+from ..processes import terminate_opencode_processes
+from ..services.projects import ProjectService
 from .console import Console
-from .menus import (
-    show_add_form,
-    show_delete_confirm,
-    show_edit_form,
-    show_main_menu,
-    show_pick_project,
-)
-
-
-def _pause() -> None:
-    try:
-        input("Нажмите Enter...")
-    except EOFError:
-        pass
+from .model import MenuState
+from .tui import ManagerApp
 
 
 class App:
+    """Entry point for the interactive mode.
+
+    The UI itself lives in :mod:`opencode_manager.cli.tui`; this wrapper keeps
+    the public constructor used by the CLI and by tests.
+    """
+
     def __init__(
         self,
         console: Console,
@@ -35,95 +28,19 @@ class App:
         self.projects = projects
         self.opencode_binary = opencode_binary
         self.opencode_args = tuple(opencode_args)
+        self.menu_state = MenuState(selected_id=projects.last_selected_id)
 
     def run(self) -> int:
-        while True:
-            action, project = show_main_menu(
-                self.console,
-                self.projects.projects,
-                self.projects.last_selected_id,
-            )
-            if action == "quit":
-                return 0
-            try:
-                if action == "add":
-                    self._handle_add()
-                elif action == "edit":
-                    self._handle_edit()
-                elif action == "delete":
-                    self._handle_delete()
-                elif action == "launch" and project is not None:
-                    self._handle_launch(project)
-            except KeyboardInterrupt:
-                print()
-
-    def _handle_add(self) -> None:
-        result = show_add_form(self.console)
-        if result is None:
-            return
-        path, name = result
-        if self.projects.find_by_path(path):
-            self.console.warning(f"Проект с таким путём уже есть: {path}")
-            _pause()
-            return
-        self.projects.add(path, name)
-        self.console.success(f"Добавлено: {name}")
-        _pause()
-
-    def _handle_edit(self) -> None:
-        chosen = show_pick_project(self.console, self.projects.projects, "Изменение")
-        if chosen is None:
-            return
-        result = show_edit_form(self.console, chosen)
-        if result is None:
-            return
-        name, path = result
-        duplicate = self.projects.find_by_path(path)
-        if duplicate is not None and duplicate.id != chosen.id:
-            self.console.warning(f"Проект с таким путём уже есть: {path}")
-            _pause()
-            return
-        self.projects.update(chosen.id, name=name, path=path)
-        self.console.success("Сохранено.")
-        _pause()
-
-    def _handle_delete(self) -> None:
-        chosen = show_pick_project(self.console, self.projects.projects, "Удаление")
-        if chosen is None:
-            return
-        if show_delete_confirm(self.console, chosen):
-            self.projects.delete(chosen.id)
-            self.console.success("Удалено.")
-        _pause()
-
-    def _handle_launch(self, project: Project) -> None:
-        path = Path(project.path)
-        if not path.is_dir():
-            self.console.error(f"Папка проекта не найдена: {path}")
-            _pause()
-            return
+        app = ManagerApp(
+            self.console,
+            self.projects,
+            opencode_binary=self.opencode_binary,
+            opencode_args=self.opencode_args,
+            state=self.menu_state,
+        )
         try:
-            code = launch_opencode(
-                path,
-                project_name=project.name,
-                binary=self.opencode_binary,
-                extra_args=self.opencode_args,
-            )
-        except OpencodeNotFoundError as exc:
-            self.console.error(str(exc))
-            _pause()
-            return
-        except LaunchError as exc:
-            self.console.error(str(exc))
-            _pause()
-            return
-        except KeyboardInterrupt:
-            print()
-            return
+            return app.run()
         finally:
-            self.console.reset_terminal()
-
-        self.projects.mark_launched(project.id)
-        if code != 0:
-            self.console.warning(f"opencode завершился с кодом {code}")
-            _pause()
+            # Любой выход из менеджера (0, Esc, ошибка) не должен
+            # оставлять висящие процессы opencode/Bun.
+            terminate_opencode_processes()

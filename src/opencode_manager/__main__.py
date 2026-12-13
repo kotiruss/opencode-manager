@@ -10,12 +10,15 @@ from pathlib import Path
 from . import __version__
 from .cli.app import App
 from .cli.console import Console
+from .cli.keys import is_yes_answer
 from .config.logging_setup import setup_logging
 from .config.paths import PROJECTS_FILE_NAME, resolve_log_dir, resolve_state_dir
+from .interrupts import ignore_ctrl_c
 from .launcher import LaunchError, OpencodeNotFoundError, launch_opencode
 from .services.projects import (
     DEFAULT_DATA,
     Project,
+    ProjectExistsError,
     ProjectLookupError,
     ProjectService,
     format_last_used,
@@ -26,12 +29,11 @@ from .services.validator import (
     validate_project_name,
     validate_project_path,
 )
-from .storage.json_store import JsonStore
+from .storage.json_store import JsonStore, StoreError
 
 PROG = "opm"
 DEFAULT_LOG_LEVEL = "INFO"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
-CANCEL_ANSWERS = ("y", "yes", "д", "да")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -88,11 +90,28 @@ def _build_parser() -> argparse.ArgumentParser:
     add_parser = sub.add_parser("add", help="Добавить проект")
     add_parser.add_argument("path", metavar="PATH")
     add_parser.add_argument("--name", metavar="NAME")
+    add_parser.add_argument(
+        "--arg",
+        action="append",
+        metavar="ARG",
+        help="Аргумент opencode для проекта (можно повторять)",
+    )
 
     edit_parser = sub.add_parser("edit", help="Изменить проект")
     edit_parser.add_argument("target", metavar="TARGET")
     edit_parser.add_argument("--name", metavar="NAME")
     edit_parser.add_argument("--path", metavar="PATH")
+    edit_parser.add_argument(
+        "--arg",
+        action="append",
+        metavar="ARG",
+        help="Заменить аргументы opencode проекта (можно повторять)",
+    )
+    edit_parser.add_argument(
+        "--clear-args",
+        action="store_true",
+        help="Очистить аргументы opencode проекта",
+    )
 
     remove_parser = sub.add_parser("remove", help="Удалить проект")
     remove_parser.add_argument("target", metavar="TARGET")
@@ -132,6 +151,8 @@ def _print_projects(projects: list[Project], console: Console) -> None:
             f"    id: {project.id}  запусков: {project.launch_count}"
             f"  последний: {format_last_used(project.last_used_at)}"
         )
+        if project.args:
+            console.info(f"    args: {' '.join(project.args)}")
 
 
 def _handle_list(
@@ -171,7 +192,11 @@ def _handle_add(
     except ValidationError as exc:
         console.error(str(exc))
         return 1
-    project = service.add(path, name)
+    try:
+        project = service.add(path, name, args.arg)
+    except ProjectExistsError as exc:
+        console.error(str(exc))
+        return 1
     console.success(f"Добавлено: {project.name} ({project.path})")
     console.info(f"id: {project.id}")
     return 0
@@ -187,12 +212,21 @@ def _handle_edit(
     except ProjectLookupError as exc:
         console.error(str(exc))
         return 1
-    if args.name is None and args.path is None:
-        console.error("Укажите --name и/или --path")
+    if (
+        args.name is None
+        and args.path is None
+        and args.arg is None
+        and not args.clear_args
+    ):
+        console.error("Укажите --name, --path, --arg или --clear-args")
+        return 1
+    if args.arg is not None and args.clear_args:
+        console.error("Нельзя одновременно указать --arg и --clear-args")
         return 1
 
     name: str | None = None
     path: Path | None = None
+    new_args: list[str] | None = None
     if args.name is not None:
         try:
             name = validate_project_name(args.name)
@@ -209,8 +243,16 @@ def _handle_edit(
         if duplicate is not None and duplicate.id != project.id:
             console.error(f"Проект с таким путём уже есть: {path}")
             return 1
+    if args.clear_args:
+        new_args = []
+    elif args.arg is not None:
+        new_args = list(args.arg)
 
-    updated = service.update(project.id, name=name, path=path)
+    try:
+        updated = service.update(project.id, name=name, path=path, args=new_args)
+    except ProjectExistsError as exc:
+        console.error(str(exc))
+        return 1
     if updated is None:
         console.error("Проект не найден")
         return 1
@@ -233,8 +275,8 @@ def _handle_remove(
         if not sys.stdin.isatty():
             console.error("Для удаления без подтверждения используйте --yes")
             return 1
-        answer = input(f"Удалить «{project.name}»? [y/N]: ").strip().lower()
-        if answer not in CANCEL_ANSWERS:
+        answer = input(f"Удалить «{project.name}»? [y/N]: ").strip()
+        if not is_yes_answer(answer):
             console.info("Отменено.")
             return 0
 
@@ -256,7 +298,7 @@ def _unsaved_path(raw: str) -> Path | None:
 def _resolve_launch_target(
     service: ProjectService,
     target: str,
-) -> tuple[str | None, Path, str]:
+) -> tuple[str | None, Path, str, list[str]]:
     try:
         project = service.resolve_target(target)
     except ProjectLookupError as lookup_error:
@@ -264,8 +306,8 @@ def _resolve_launch_target(
         if path is None:
             raise lookup_error from None
         name = path.name or str(path).rstrip("\\/") or "project"
-        return (None, path, name)
-    return (project.id, Path(project.path), project.name)
+        return (None, path, name, [])
+    return (project.id, Path(project.path), project.name, project.args)
 
 
 def _strip_remainder(values: list[str]) -> list[str]:
@@ -280,7 +322,9 @@ def _handle_launch(
     console: Console,
 ) -> int:
     try:
-        project_id, path, name = _resolve_launch_target(service, args.target)
+        project_id, path, name, project_args = _resolve_launch_target(
+            service, args.target
+        )
     except ProjectLookupError as exc:
         console.error(str(exc))
         return 1
@@ -288,24 +332,45 @@ def _handle_launch(
         console.error(f"Папка проекта не найдена: {path}")
         return 1
 
-    extra_args = [*args.opencode_arg, *_strip_remainder(args.opencode_args)]
+    extra_args = [
+        *project_args,
+        *args.opencode_arg,
+        *_strip_remainder(args.opencode_args),
+    ]
+    stats_errors: list[str] = []
+
+    def mark_started() -> None:
+        if project_id is None:
+            return
+        try:
+            service.mark_launched(project_id)
+        except StoreError as exc:
+            stats_errors.append(str(exc))
+
     try:
         code = launch_opencode(
             path,
             project_name=name,
             binary=args.opencode,
             extra_args=extra_args,
+            on_start=mark_started,
         )
     except (OpencodeNotFoundError, LaunchError) as exc:
         console.error(str(exc))
         return 1
-
-    if project_id is not None:
-        service.mark_launched(project_id)
+    if stats_errors:
+        console.warning(
+            "opencode был запущен, но статистику сохранить не удалось: "
+            f"{stats_errors[0]}"
+        )
     return code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if argv is None:
+        # Реальный консольный запуск: Ctrl+C не должен закрывать менеджер.
+        # Тесты вызывают main([...]) и не меняют обработчики сигналов.
+        ignore_ctrl_c()
     parser = _build_parser()
     args = parser.parse_args(argv)
 
@@ -317,7 +382,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     console = Console(no_color=args.no_color)
     try:
         service = _build_service(resolve_state_dir(args.state_dir))
-    except OSError as exc:
+    except (OSError, StoreError) as exc:
         console.error(f"Не удалось прочитать данные: {exc}")
         return 1
 
@@ -343,6 +408,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print()
         return 130
+    except StoreError as exc:
+        console.error(str(exc))
+        return 1
 
     parser.error(f"Неизвестная команда: {args.command}")
     return 2
