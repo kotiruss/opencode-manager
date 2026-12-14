@@ -126,12 +126,29 @@ class GitHub:
             entries = []
             release_error = exc
 
+        drafts: list[str] = []
+        prereleases: list[str] = []
         for entry in entries:
+            tag = str(entry.get('tag_name') or entry.get('name') or '?')
             if entry.get('draft'):
+                drafts.append(tag)
                 continue
             if entry.get('prerelease'):
+                prereleases.append(tag)
                 continue
             return self._from_release(entry)
+
+        # A draft is not a release: it has no asset and cannot be installed. Silently
+        # skipping it made the launcher claim "актуальная версия" while the repository
+        # page showed a newer version, so the skipped entries are named here.
+        if self.log:
+            for tag in drafts:
+                self.log.warn(
+                    f'черновик релиза {tag} не опубликован - установить нельзя '
+                    '(завершите выпуск через release.ps1)'
+                )
+            for tag in prereleases:
+                self.log.warn(f'предварительный релиз {tag} пропущен - он не считается выпуском')
 
         try:
             return self._from_commit(branch)
