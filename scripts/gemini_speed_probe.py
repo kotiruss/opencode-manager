@@ -10,6 +10,10 @@ import argparse
 import logging
 import statistics
 import time
+from pathlib import Path
+
+# The probe uses the repository it lives in, so the same default works on C: and D:.
+_PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 from opencode_manager.auditor import (
     _analysis_prompt,
@@ -40,7 +44,7 @@ def main() -> int:
     parser.add_argument("--models", default="")
     parser.add_argument(
         "--command",
-        default="Get-ChildItem -LiteralPath 'D:\\projects\\opencode manager' "
+        default=f"Get-ChildItem -LiteralPath '{_PROJECT_DIR}' "
         "-File | Select-Object -First 5",
     )
     args = parser.parse_args()
