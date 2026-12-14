@@ -115,8 +115,9 @@
 
 ### OPM-005 — Shorten the auto-reject message
 
-- Removed the instruction “Не повторяй её и не ищи обход; продолжай задачу
-  другим способом.” from `AUTO_REJECT_MESSAGE` at the user's request.
+- Removed the instruction “Do not repeat it and do not look for a workaround;
+  continue the task another way.” from `AUTO_REJECT_MESSAGE` at the user's
+  request.
 - The auto-reject feedback now only states that the command was not executed
   because the automatic check did not consider it safe.
 - Updated `README.md` and `docs/proposed/opm-auditor-review.SKILL.md` to match.

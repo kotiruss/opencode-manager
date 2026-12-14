@@ -1,83 +1,84 @@
 # Agent workflow
 
-Минимальная схема эскалации для OPM. Без внешних каталогов навыков, MCP и
-автоматической установки чужих `SKILL.md`.
+Minimal escalation scheme for OPM. No external skill catalogs, no MCP, no
+automatic installation of third-party `SKILL.md` files.
 
-## Статус
+## Status
 
-`scripts/verify.ps1` и этот документ уже активны. Файлы `AGENTS.md`,
-`.opencode/agents/deep-reviewer.md` и
-`.opencode/skills/opm-auditor-review/SKILL.md` подготовлены в `docs/proposed/`:
-активные правила запрещают агенту редактировать `*AGENTS.md` и `*.opencode/*`.
-Их нужно скопировать вручную; точные команды — в `docs/proposed/README.md`.
-Пока копирование не выполнено, reviewer и навык не будут обнаружены.
+`scripts/verify.ps1` and this document are already active. The files `AGENTS.md`,
+`.opencode/agents/deep-reviewer.md` and
+`.opencode/skills/opm-auditor-review/SKILL.md` are prepared in `docs/proposed/`:
+the active rules forbid the agent to edit `*AGENTS.md` and `*.opencode/*`.
+They must be copied manually; the exact commands are in
+`docs/proposed/README.md`. Until the copy is done, the reviewer and the skill
+will not be discovered.
 
-## Компоненты
+## Components
 
-| Файл | Назначение |
+| File | Purpose |
 | --- | --- |
-| `AGENTS.md` | Правила проекта, definition of done, объективные триггеры эскалации |
-| `.opencode/agents/deep-reviewer.md` | Read-only reviewer на отдельной модели |
-| `.opencode/skills/opm-auditor-review/SKILL.md` | Профильные инварианты аудитора и разрешений |
-| `scripts/verify.ps1` | Детерминированные ворота: pytest + ruff |
+| `AGENTS.md` | Project rules, definition of done, objective escalation triggers |
+| `.opencode/agents/deep-reviewer.md` | Read-only reviewer on a separate model |
+| `.opencode/skills/opm-auditor-review/SKILL.md` | Auditor and permission invariants |
+| `scripts/verify.ps1` | Deterministic gate: pytest + ruff |
 
-## Как это работает
+## How it works
 
-1. Основной агент получает задачу и работает в обычном режиме.
-2. Перед правками аудитора, плагина разрешений, лаунчера или процессов
-   загружает навык `opm-auditor-review`.
-3. Если срабатывает триггер из `AGENTS.md`, вызывает субагента
-   `deep-reviewer` и передаёт ему цель, дифф и вывод тестов.
-4. Reviewer только читает код и возвращает находки с `file:line`.
-5. Основной агент сам вносит исправления и запускает ворота.
-6. Задача считается выполненной только при зелёных `pytest` и `ruff`.
+1. The main agent receives a task and works in the usual mode.
+2. Before touching the auditor, the permission plugin, the launcher, or
+   processes, it loads the `opm-auditor-review` skill.
+3. If a trigger from `AGENTS.md` fires, it calls the `deep-reviewer` subagent and
+   passes the goal, the diff and the test output.
+4. The reviewer only reads code and returns findings with `file:line`.
+5. The main agent makes the fixes itself and runs the gate.
+6. A task counts as done only with green `pytest` and `ruff`.
 
-## Триггеры
+## Triggers
 
-- повторное падение тестов после одной попытки исправления;
-- изменение `auditor*`, плагина разрешений, `launcher.py`, `processes.py`,
-  `config/paths.py`, правил разрешений;
-- дифф больше 3 файлов или 150 строк;
-- concurrency, процессы, таймауты, отмена, race conditions;
-- безопасность: команды, пути, redaction, секреты, права;
-- первопричина не ясна после одного прохода;
-- прямая просьба человека.
+- tests failing again after one fix attempt;
+- changes to `auditor*`, the permission plugin, `launcher.py`, `processes.py`,
+  `config/paths.py`, permission rules;
+- a diff over 3 files or 150 lines;
+- concurrency, processes, timeouts, cancellation, race conditions;
+- security: commands, paths, redaction, secrets, permissions;
+- the root cause is still unclear after one pass;
+- a direct request from a human.
 
-Для опечаток, документации и простых локальных правок reviewer не нужен.
+Typos, documentation and simple local edits do not need the reviewer.
 
-## Пример вызова
+## Example call
 
 ```text
 Use the deep-reviewer subagent.
 
-Goal: <дословная цель>
-Changed files: <список>
-Diff: <git diff --stat и существенные фрагменты>
-Tests: <команда и вывод>
+Goal: <verbatim goal>
+Changed files: <list>
+Diff: <git diff --stat and the essential fragments>
+Tests: <command and output>
 Questions:
-- Может ли изменение нарушить fail-closed поведение?
-- Есть ли race condition в жизненном цикле процесса?
+- Can the change break fail-closed behaviour?
+- Is there a race condition in the process lifecycle?
 ```
 
-## Ворота
+## Gate
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 ```
 
-Скрипт запускает `pytest -q` и `ruff check .` из корня проекта. Ненулевой код
-выхода означает, что задача не готова.
+The script runs `pytest -q` and `ruff check .` from the project root. A non-zero
+exit code means the task is not ready.
 
-## Ограничения
+## Limitations
 
-- Reviewer не редактирует файлы и не запускает команды. Это сделано, чтобы
-  исключить конкурирующее редактирование и обход permission-аудитора.
-- Находки reviewer'а не являются истиной: их нужно проверять по коду и тестам.
-- Делегирование стоит денег и времени. Поэтому оно привязано к объективным
-  триггерам, а не к самооценке модели.
-- Если основной агент работает на той же модели, что указана в `model:`
-  reviewer'а, независимость формальна. Для реальной независимости укажите
-  другую модель.
-- Новые навыки и MCP-серверы добавляются только вручную и после просмотра
-  содержимого. Чужие `SKILL.md` могут содержать prompt injection.
-- Глобальный `~/.config/opencode` эти файлы не меняют.
+- The reviewer does not edit files and does not run commands. This rules out
+  competing edits and bypassing the permission auditor.
+- Reviewer findings are not truth: they must be verified against the code and the
+  tests.
+- Delegation costs money and time. That is why it is tied to objective triggers
+  rather than to the model's self-assessment.
+- If the main agent runs on the same model as the reviewer's `model:`, the
+  independence is formal. Specify another model for real independence.
+- New skills and MCP servers are added only manually and only after reviewing
+  their content. Third-party `SKILL.md` files may contain prompt injection.
+- These files do not change the global `~/.config/opencode`.
