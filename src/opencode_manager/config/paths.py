@@ -7,7 +7,26 @@ PACKAGE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = PACKAGE_DIR.parent.parent
 DEFAULT_STATE_DIR = PROJECT_ROOT / "data" / "state"
 DEFAULT_LOG_DIR = PROJECT_ROOT / "data" / "logs"
-DEFAULT_PROJECTS_DIR = Path(r"D:\projects")
+
+
+def _default_projects_dir() -> Path:
+    """Корень проектов: существующий C:\\projects или D:\\projects.
+
+    Один и тот же код работает в ВМ (C:\\projects) и на хосте (D:\\projects),
+    поэтому путь не зашит: берётся тот диск, где проекты реально лежат. Если ни
+    одного нет — папка выше проекта, то есть каталог, в котором он установлен.
+    """
+
+    for candidate in (Path(r"C:\projects"), Path(r"D:\projects")):
+        try:
+            if candidate.is_dir():
+                return candidate
+        except OSError:
+            continue
+    return PROJECT_ROOT.parent
+
+
+DEFAULT_PROJECTS_DIR = _default_projects_dir()
 PROJECTS_FILE_NAME = "projects.json"
 STATE_DIR_ENV = "OPENCODE_MANAGER_STATE_DIR"
 LOG_DIR_ENV = "OPENCODE_MANAGER_LOG_DIR"
