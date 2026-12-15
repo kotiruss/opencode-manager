@@ -47,12 +47,13 @@ from .auditor_gemini import (
     DEFAULT_GEMINI_TIMEOUT_SECONDS,
     GeminiJudge,
 )
-from .config.paths import PROJECT_ROOT, resolve_state_dir
+from .config.paths import PROJECT_ROOT, resolve_projects_dir, resolve_state_dir
 
 logger = logging.getLogger(__name__)
 
 GLOBAL_ENV_PATH = Path(r"D:\Dont Read It Please\global.env")
 GLOBAL_ENV_KEYS_PATH = Path(r"D:\Dont Read It Please\global.env.keys")
+PROJECTS_ENV_PATH = resolve_projects_dir() / ".env"
 OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_AUDITOR_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 DEFAULT_FALLBACK_MODELS = (
@@ -546,45 +547,8 @@ _GEMINI_KEY_RE = re.compile(
 _GEMINI_KEY_LIST_NAMES = frozenset(
     {"GEMINI_API_KEYS", "OPM_GEMINI_API_KEYS"}
 )
-
-
-def _is_gemini_key_name(name: str) -> bool:
-    return bool(_GEMINI_KEY_RE.match(name))
-
-
-def _gemini_key_sort_key(name: str) -> tuple[int, str]:
-    suffix = name.rsplit("_", 1)[-1]
-    return (int(suffix) if suffix.isdigit() else 0, name)
-
-
-def _read_env_lines(path: Path) -> list[str]:
-    """Read the shared env file without interpreting any values."""
-
-    try:
-        return path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    except OSError:
-        return []
-
-
-def _dotenvx_parse(
-    lines: list[str],
-    *,
-    keys_path: Path,
-    dotenv_values_func: Callable[..., Any] | None = None,
-) -> dict[str, str]:
-    """Decrypt only the explicitly selected OPM settings with Dotenvx."""
-
-    if not keys_path.is_file():
-        raise AuditorSetupError("Файл ключей Dotenvx global.env.keys не найден.")
-    if dotenv_values_func is None:
-        try:
-            from dotenvx import dotenv_values as dotenv_values_func
-        except ImportError as exc:
-            raise AuditorSetupError(
-                "Не установлен python-dotenvx. Выполните установку зависимостей OPM."
-            ) from exc
-
-    allowed = {
+_AUDITOR_ENV_NAMES = frozenset(
+    {
         "OPENROUTER_API_KEY",
         "OPM_AUDITOR_MODEL",
         "OPM_AUDITOR_FALLBACK_MODELS",
@@ -605,6 +569,84 @@ def _dotenvx_parse(
         "GEMINI_API_KEYS",
         "OPM_GEMINI_API_KEYS",
     }
+)
+
+
+def _is_gemini_key_name(name: str) -> bool:
+    return bool(_GEMINI_KEY_RE.match(name))
+
+
+def _gemini_key_sort_key(name: str) -> tuple[int, str]:
+    suffix = name.rsplit("_", 1)[-1]
+    return (int(suffix) if suffix.isdigit() else 0, name)
+
+
+def _read_env_lines(path: Path) -> list[str]:
+    """Read the shared env file without interpreting any values."""
+
+    try:
+        return path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return []
+
+
+def _parse_plain_env(lines: list[str]) -> dict[str, str]:
+    """Read a plain projects/.env without dotenvx or decryption keys."""
+
+    values: dict[str, str] = {}
+    for raw in lines:
+        line = raw.strip().lstrip("\ufeff").strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.lower().startswith("export "):
+            line = line[7:].lstrip()
+        name, raw_value = line.split("=", 1)
+        name = name.strip()
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_.\-]*$", name):
+            continue
+        value = raw_value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            quote = value[0]
+            value = value[1:-1]
+            if quote == '"':
+                value = re.sub(
+                    r'\\([nrt"\\])',
+                    lambda match: {
+                        "n": "\n",
+                        "r": "\r",
+                        "t": "\t",
+                        '"': '"',
+                        "\\": "\\",
+                    }[match.group(1)],
+                    value,
+                )
+        else:
+            match = re.search(r"\s+#", value)
+            if match:
+                value = value[: match.start()].rstrip()
+        values[name] = value
+    return values
+
+
+def _dotenvx_parse(
+    lines: list[str],
+    *,
+    keys_path: Path,
+    dotenv_values_func: Callable[..., Any] | None = None,
+) -> dict[str, str]:
+    """Decrypt only the explicitly selected OPM settings with Dotenvx."""
+
+    if not keys_path.is_file():
+        raise AuditorSetupError("Файл ключей Dotenvx global.env.keys не найден.")
+    if dotenv_values_func is None:
+        try:
+            from dotenvx import dotenv_values as dotenv_values_func
+        except ImportError as exc:
+            raise AuditorSetupError(
+                "Не установлен python-dotenvx. Выполните установку зависимостей OPM."
+            ) from exc
+
+    allowed = _AUDITOR_ENV_NAMES
     selected: list[str] = []
     for raw in lines:
         stripped = raw.strip()
@@ -678,42 +720,61 @@ def load_auditor_settings(
     *,
     global_env_path: Path = GLOBAL_ENV_PATH,
     keys_path: Path = GLOBAL_ENV_KEYS_PATH,
+    projects_env_path: Path | None = None,
     dotenv_values_func: Callable[..., Any] | None = None,
 ) -> AuditorSettings:
     """Load OPM settings from the shared Dotenvx file.
 
     The file is read as one flat environment: ``# ПРОЕКТ`` blocks do not matter,
-    and the key is found wherever it is written. There is still no ``.env``/env
-    fallback.
+    and the key is found wherever it is written. If global.env is missing or
+    cannot supply the secrets, the shared ``<projects root>/.env`` is read as a
+    plain dotenv without dotenvx. A project-local ``.env`` is still ignored,
+    and process environment variables are never used as a fallback.
     """
 
     # The auditor cannot be disabled by an inherited environment variable.
     # OPM's normal launch path always enables the ASK gate.
     enabled = True
-    lines = _read_env_lines(global_env_path)
-    if not lines:
-        return AuditorSettings(
-            enabled=enabled,
-            key_error="Файл global.env не найден или пуст.",
-        )
-    definitions = sum(
-        1
-        for raw in lines
-        if raw.strip().split("=", 1)[0].strip() == "OPENROUTER_API_KEY"
-        and not raw.strip().startswith("#")
+    fallback_path = (
+        PROJECTS_ENV_PATH if projects_env_path is None else projects_env_path
     )
-    if definitions > 1:
-        logger.warning(
-            "OPENROUTER_API_KEY встречается в global.env %d раз; "
-            "будет использовано последнее значение",
-            definitions,
+    lines = _read_env_lines(global_env_path)
+    values: dict[str, str] = {}
+    setup_error = ""
+    if not lines:
+        setup_error = "Файл global.env не найден или пуст."
+    else:
+        definitions = sum(
+            1
+            for raw in lines
+            if raw.strip().split("=", 1)[0].strip() == "OPENROUTER_API_KEY"
+            and not raw.strip().startswith("#")
         )
-    try:
-        values = _dotenvx_parse(
-            lines, keys_path=keys_path, dotenv_values_func=dotenv_values_func
-        )
-    except AuditorSetupError as exc:
-        return AuditorSettings(enabled=enabled, key_error=str(exc))
+        if definitions > 1:
+            logger.warning(
+                "OPENROUTER_API_KEY встречается в global.env %d раз; "
+                "будет использовано последнее значение",
+                definitions,
+            )
+        try:
+            values = _dotenvx_parse(
+                lines, keys_path=keys_path, dotenv_values_func=dotenv_values_func
+            )
+        except AuditorSetupError as exc:
+            setup_error = str(exc)
+
+    fallback_used = False
+    for name, value in _parse_plain_env(_read_env_lines(fallback_path)).items():
+        if name not in _AUDITOR_ENV_NAMES and not _is_gemini_key_name(name):
+            continue
+        if value.startswith(("encrypted:", "DOTENV-CIPHERTEXT-")):
+            continue
+        if not values.get(name):
+            values[name] = value
+            fallback_used = True
+
+    if setup_error and not fallback_used:
+        return AuditorSettings(enabled=enabled, key_error=setup_error)
     api_key = values.get("OPENROUTER_API_KEY", "").strip()
     # The model is not a secret, so a process-level override is allowed. It
     # wins over global.env and lets the launcher pin a judge without touching
@@ -879,7 +940,10 @@ def load_auditor_settings(
     key_error = (
         ""
         if api_key
-        else "OPENROUTER_API_KEY не найден или не расшифрован в global.env."
+        else (
+            "OPENROUTER_API_KEY не найден или не расшифрован "
+            "в global.env и projects/.env."
+        )
     )
     return AuditorSettings(
         enabled=enabled,

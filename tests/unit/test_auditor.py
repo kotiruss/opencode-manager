@@ -297,11 +297,85 @@ def test_missing_global_env_file_is_reported(
     settings = auditor.load_auditor_settings(
         global_env_path=tmp_path / "missing.env",
         keys_path=tmp_path / "global.env.keys",
+        projects_env_path=tmp_path / "missing_projects.env",
         dotenv_values_func=lambda **_kwargs: pytest.fail("must not decrypt"),
     )
 
     assert settings.api_key == ""
     assert "global.env" in settings.key_error
+
+
+def test_missing_global_env_uses_plain_projects_env_without_dotenvx(
+    tmp_path: Path,
+) -> None:
+    projects_env = tmp_path / "projects.env"
+    projects_env.write_text(
+        "OPENROUTER_API_KEY=plain-fallback-key\n"
+        "OPM_AUDITOR_MODEL=fallback/model:free\n"
+        "UNRELATED_SETTING=must-not-be-used\n",
+        encoding="utf-8",
+    )
+    settings = auditor.load_auditor_settings(
+        global_env_path=tmp_path / "missing.env",
+        keys_path=tmp_path / "missing.keys",
+        projects_env_path=projects_env,
+        dotenv_values_func=lambda **_kwargs: pytest.fail(
+            "dotenvx must not be called for the plain fallback"
+        ),
+    )
+
+    assert settings.api_key == "plain-fallback-key"
+    assert settings.model == "fallback/model:free"
+    assert settings.key_error == ""
+
+
+def test_encrypted_global_env_falls_back_when_key_is_missing(
+    tmp_path: Path,
+) -> None:
+    env_path = tmp_path / "global.env"
+    env_path.write_text(
+        "OPENROUTER_API_KEY=encrypted:CIPHERTEXT\n", encoding="utf-8"
+    )
+    projects_env = tmp_path / "projects.env"
+    projects_env.write_text(
+        "OPENROUTER_API_KEY=temporary-key\n", encoding="utf-8"
+    )
+    settings = auditor.load_auditor_settings(
+        global_env_path=env_path,
+        keys_path=tmp_path / "missing.keys",
+        projects_env_path=projects_env,
+        dotenv_values_func=lambda **_kwargs: pytest.fail(
+            "dotenvx must not be called without a key file"
+        ),
+    )
+
+    assert settings.api_key == "temporary-key"
+    assert settings.key_error == ""
+
+
+def test_global_env_value_wins_over_projects_env(
+    tmp_path: Path,
+) -> None:
+    env_path = tmp_path / "global.env"
+    env_path.write_text(
+        "OPENROUTER_API_KEY=encrypted:CIPHERTEXT\n", encoding="utf-8"
+    )
+    keys_path = tmp_path / "global.env.keys"
+    keys_path.write_text("placeholder", encoding="utf-8")
+    projects_env = tmp_path / "projects.env"
+    projects_env.write_text(
+        "OPENROUTER_API_KEY=fallback-key\n", encoding="utf-8"
+    )
+    settings = auditor.load_auditor_settings(
+        global_env_path=env_path,
+        keys_path=keys_path,
+        projects_env_path=projects_env,
+        dotenv_values_func=lambda **_kwargs: {
+            "OPENROUTER_API_KEY": "global-key"
+        },
+    )
+
+    assert settings.api_key == "global-key"
 
 
 def test_missing_dotenvx_key_file_is_reported_without_reading_secret(
@@ -315,6 +389,7 @@ def test_missing_dotenvx_key_file_is_reported_without_reading_secret(
     settings = auditor.load_auditor_settings(
         global_env_path=env_path,
         keys_path=tmp_path / "missing.keys",
+        projects_env_path=tmp_path / "missing_projects.env",
         dotenv_values_func=lambda **_kwargs: pytest.fail(
             "must not decrypt without key file"
         ),
