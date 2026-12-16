@@ -26,6 +26,21 @@ STYLES = {
 STATE: dict[str, bool] = {'color': True}
 
 
+def configure_stdio() -> None:
+    """Force UTF-8 for redirected output so Cyrillic never depends on the console code page.
+
+    Interactive Windows consoles use the Unicode console API and keep their own encoding;
+    pipes and files otherwise fall back to the system locale (cp1251, cp866, cp437) and
+    can raise UnicodeEncodeError on this launcher's Russian messages.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if hasattr(stream, 'reconfigure') and not stream.isatty():
+                stream.reconfigure(encoding='utf-8', errors='replace')
+        except (OSError, ValueError):
+            pass
+
+
 def use_color(enabled: bool) -> None:
     STATE['color'] = bool(enabled)
 

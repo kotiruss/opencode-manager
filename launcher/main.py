@@ -101,13 +101,19 @@ def print_versions(layout, config, state) -> list[dict]:
 
 
 def describe(candidate: Candidate) -> None:
+    branch = str(candidate.extra.get('branch') or 'main')
+    source = (
+        candidate.asset_name
+        or candidate.url
+        or f'git pull --ff-only origin {branch}'
+    )
     print(ui.box(
         [
             f'{ui.paint("новая версия", "bold")}  {candidate.id}   ({candidate.kind})',
             f'релиз/коммит  {candidate.title or "-"}',
             f'опубликован   {short_date(candidate.published_at)}',
-            f'файл          {candidate.asset_name or candidate.url}',
-            f'размер        {human_size(candidate.size) if candidate.size else "?"}',
+            f'источник      {source}',
+            f'размер        {human_size(candidate.size) if candidate.size else "—"}',
         ],
         title='доступно обновление',
     ))
@@ -146,7 +152,12 @@ def cmd_check(layout, config, log) -> int:
 
 def offer_and_apply(layout, config, candidate, log, assume_yes: bool) -> int:
     describe(candidate)
-    if not ui.confirm('Скачать и применить обновление?', default=False, assume_yes=assume_yes):
+    prompt = (
+        'Применить обновление (git pull --ff-only)?'
+        if str(candidate.extra.get('mode') or '') == 'git'
+        else 'Скачать и применить обновление?'
+    )
+    if not ui.confirm(prompt, default=False, assume_yes=assume_yes):
         log.info('пользователь отказался от обновления - активная версия не изменена')
         print(ui.paint('  отменено, ничего не изменено', 'yellow'))
         return EXIT_OK
@@ -213,7 +224,7 @@ def cmd_pin(layout, config, log, version_id: str | None) -> int:
         config.save()
         log.ok('закрепление снято: снова проверяются обновления')
         return EXIT_OK
-    if not layout.version_dir(version_id).is_dir():
+    if not versions.version_exists(layout, version_id):
         print(ui.paint(f'  версии {version_id} нет локально', 'red'))
         return EXIT_CONFIG
     config.set('pinned_version', version_id)
@@ -364,6 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    ui.configure_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
 
