@@ -23,6 +23,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import gitrepo
 from lpaths import Layout, PROTECTED_FILES, PROTECTED_TOP, IsolationError
 
 STATE_VERSION = 1
@@ -69,7 +70,27 @@ def save_state(layout: Layout, state: dict) -> None:
 def installed(layout: Layout, state: dict | None = None) -> list[dict]:
     """Installed versions, newest first, as dicts with `id` and metadata."""
     state = state if state is not None else load_state(layout)
-    rows: list[dict] = []
+    if gitrepo.is_repo(layout.root):
+        rows: list[dict] = []
+        for version_id, raw in (state.get('installed') or {}).items():
+            meta = dict(raw or {})
+            meta['id'] = version_id
+            meta.setdefault('installed_at', '')
+            meta['files'] = 0
+            meta['size'] = 0
+            rows.append(meta)
+        active = layout.read_active()
+        if active and active not in (state.get('installed') or {}):
+            rows.append({
+                'id': active,
+                'installed_at': '',
+                'files': 0,
+                'size': 0,
+                'kind': 'git',
+            })
+        rows.sort(key=lambda item: str(item.get('installed_at') or ''), reverse=True)
+        return rows
+    rows = []
     for version_id in sorted(os.listdir(layout.versions_dir)) if layout.versions_dir.exists() else []:
         if version_id.startswith('.') or version_id in ('downloads', 'archives', 'state.json'):
             continue
@@ -105,6 +126,83 @@ def _dir_size(directory: Path) -> int:
     return total
 
 
+def version_exists(layout: Layout, version_id: str) -> bool:
+    identifier = str(version_id or '').strip()
+    if not identifier:
+        return False
+    if gitrepo.is_repo(layout.root):
+        state = load_state(layout)
+        if identifier in (state.get('installed') or {}):
+            return True
+        try:
+            return gitrepo.ref_exists(layout.root, identifier)
+        except gitrepo.GitError:
+            return False
+    return layout.version_dir(identifier).is_dir()
+
+
+def trim_state(layout: Layout, state: dict, keep: int, protected: set[str] | None = None) -> list[str]:
+    """Keep metadata for the newest versions without any unpacked copies."""
+    installed_map = state.get('installed')
+    if not isinstance(installed_map, dict):
+        return []
+    protected_ids = {item for item in (protected or set()) if item}
+    active = layout.read_active()
+    if active:
+        protected_ids.add(active)
+    rows = sorted(
+        installed_map.items(),
+        key=lambda item: str((item[1] or {}).get('installed_at') or ''),
+        reverse=True,
+    )
+    unprotected = [version_id for version_id, _meta in rows if version_id not in protected_ids]
+    removed: list[str] = []
+    for version_id in unprotected[max(0, int(keep)):]:
+        installed_map.pop(version_id, None)
+        removed.append(version_id)
+    if removed:
+        save_state(layout, state)
+    return removed
+
+
+def cleanup_legacy(layout: Layout, log) -> None:
+    """Remove unpacked version copies and zip backups from the old update flow."""
+    versions_dir = layout.versions_dir
+    if not versions_dir.is_dir():
+        return
+    try:
+        cwd = Path.cwd().resolve()
+    except OSError:
+        cwd = None
+    removed = 0
+    freed = 0
+    for child in list(versions_dir.iterdir()):
+        if child.name == 'state.json':
+            continue
+        try:
+            resolved = child.resolve()
+        except OSError:
+            resolved = child
+        if cwd is not None and (cwd == resolved or resolved in cwd.parents):
+            log.warn(f'пропущен каталог запущенной версии: {child.name}')
+            continue
+        try:
+            size = _dir_size(child) if child.is_dir() else child.stat().st_size
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+            removed += 1
+            freed += size
+        except OSError as exc:
+            log.warn(f'не удалось удалить старые файлы версий {child.name}: {exc}')
+    if removed:
+        log.ok(
+            f'очищены старые копии версий: {removed} объект(ов), '
+            f'освобождено {freed // 1024} КБ'
+        )
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open('rb') as handle:
@@ -115,7 +213,10 @@ def sha256_file(path: Path) -> str:
 
 # ---------------------------------------------------------------------- backup
 def backup(layout: Layout, version_id: str, log) -> Path | None:
-    """Zip a version directory into versions/archives/<id>.zip (idempotent)."""
+    """Zip a version directory into versions/archives/<id>.zip (legacy flow)."""
+    if gitrepo.is_repo(layout.root):
+        log.info(f'бэкап {version_id} не нужен: история версий хранится в git')
+        return None
     source = layout.version_dir(version_id)
     if not source.is_dir():
         log.warn(f'бэкап невозможен: нет каталога версии {version_id}')
@@ -311,6 +412,15 @@ def rollback(layout: Layout, previous: str | None, state: dict, log) -> None:
 # ---------------------------------------------------------------------- rotation
 def rotate(layout: Layout, state: dict, keep: int, log, protected: set[str] | None = None) -> list[str]:
     """Delete old versions and their archives, keeping `keep` unprotected ones."""
+    if gitrepo.is_repo(layout.root):
+        protected_ids = {item for item in (protected or set()) if item}
+        removed = trim_state(layout, state, keep, protected_ids)
+        cleanup_legacy(layout, log)
+        if removed:
+            log.ok(f'ротация: удалены старые записи версий: {", ".join(removed)}')
+        else:
+            log.info(f'ротация: нечего удалять (лимит {keep})')
+        return removed
     protected_ids = {item for item in (protected or set()) if item}
     active = layout.read_active()
     removed: list[str] = []

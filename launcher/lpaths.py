@@ -89,8 +89,7 @@ class Layout:
 
     # ------------------------------------------------------------------ creation
     def ensure(self) -> None:
-        for directory in (self.versions_dir, self.downloads_dir, self.archives_dir,
-                          self.current_dir, self.logs_dir):
+        for directory in (self.versions_dir, self.current_dir, self.logs_dir):
             directory.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------ names
