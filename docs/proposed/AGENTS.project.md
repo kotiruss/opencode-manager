@@ -1,5 +1,8 @@
 # AGENTS.md — OpenCode Manager (OPM)
 
+> **Obsolete draft.** The active project rules are in `AGENTS.md` at the repository
+> root. Do not copy this file over it without an explicit decision.
+
 Project rules. Global rules from `~/.config/opencode/AGENTS.md` apply in addition; on
 conflict the stricter rule wins.
 
@@ -10,7 +13,9 @@ OPM is a Windows launcher and project manager for OpenCode. Python 3.11, `rich`,
 
 - Tests: `.venv\Scripts\python.exe -m pytest -q`
 - Linter: `.venv\Scripts\python.exe -m ruff check .`
+  (currently red on pre-existing style errors in `launcher/`; `ruff check src tests` is clean)
 - Full gate: `powershell -ExecutionPolicy Bypass -File .\scripts\verify.ps1`
+  (currently fails for the same `launcher/` ruff errors)
 
 `scripts\test.bat` is for humans: it does `pause`. Do not use it in automation. If `.venv` is
 missing — ask the human to run `setup_venv.bat`, do not create the environment yourself.
@@ -28,6 +33,9 @@ missing — ask the human to run `setup_venv.bat`, do not create the environment
 6. Report: files, commands, baseline, result, risks, open questions.
 
 ## 3. When escalation to `deep-reviewer` is mandatory
+
+The reviewer is not installed by default; see `docs/proposed/README.md` before relying
+on this section.
 
 Delegate an independent review on any of:
 

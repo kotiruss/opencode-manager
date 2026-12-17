@@ -289,3 +289,22 @@
   `verify.ps1`; updated `README.md` and `docs/proposed/AGENTS.project.md`.
 - Verification: `pytest -q` — 190 passed; `ruff check src tests` — clean;
   `scripts/install.ps1` without arguments reports the correct `bin` path.
+
+### 2026-12-17 — make markdown docs truthful
+
+- `AGENTS.md`: removed the missing `pipeline.md` task-queue workflow, the obsolete
+  OpenRouter/Gemini credential note and the `.env.example` mention; documented that
+  `origin/vm` is an old remote branch separate from `main`; pointed the skills
+  commands at the existing global `skills.js`.
+- `docs/AGENT_WORKFLOW.md` and `docs/proposed/README.md`: corrected the status of
+  `AGENTS.md` (active at the root, not staged in `docs/proposed/`) and of the
+  reviewer draft (not installed); marked `AGENTS.project.md` as an obsolete draft;
+  noted the currently red full `ruff check .` gate and its pre-existing `launcher/`
+  errors.
+- `data/README.md` now states which files are actually tracked; `scripts/README.md`
+  accurately describes entrypoint locations, what `install.ps1` modifies and the
+  `verify.ps1` status.
+- `docs/proposed/deep-reviewer.md`: removed stale `.env.example` allow rules and
+  updated the model id to `deepseek-v4.1-flash-1214`.
+- Verification: `pytest -q -p no:cacheprovider` — 190 passed; `ruff check src tests` —
+  clean; no remaining stale `.md` claims in the active docs.

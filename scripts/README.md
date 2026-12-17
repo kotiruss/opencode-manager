@@ -1,13 +1,13 @@
 # Scripts
 
-Developer and maintenance utilities. User-facing entrypoints stay in the project root:
-`setup_venv.bat`, `start.bat`, `start_wt.bat`, `launcher.cmd`, and `bin\opm.cmd`.
+Developer and maintenance utilities. User-facing entrypoints stay at the project root
+(`setup_venv.bat`, `start.bat`, `start_wt.bat`, `launcher.cmd`) and in `bin\` (`opm.cmd`).
 
 **Rule:** do not import from here into `src/`. These are standalone tools.
 
 ## install.ps1
 
-Adds or removes `bin\opm.cmd` from the user `PATH`.
+Adds or removes the `bin\` directory (which contains `opm.cmd`) in the user `PATH`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -AddToPath
@@ -21,4 +21,6 @@ automation.
 
 ## verify.ps1
 
-Deterministic gate: runs `pytest` and `ruff check .` with the project `.venv`.
+Deterministic gate: runs `pytest` and `ruff check .` with the project `.venv`. Note: full
+`ruff check .` currently reports pre-existing style errors in `launcher/`; `ruff check src tests`
+passes.
