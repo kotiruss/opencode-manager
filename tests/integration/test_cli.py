@@ -8,27 +8,7 @@ from pathlib import Path
 
 import pytest
 
-import opencode_manager.__main__ as main_module
 from opencode_manager.__main__ import main
-from opencode_manager.cli import tui as tui_module
-
-
-@pytest.fixture(autouse=True)
-def _launch_without_auditor(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests cover CLI wiring, not the GUI auditor startup."""
-
-    for module in (main_module, tui_module):
-        real_launch = module.launch_opencode
-
-        def launch(
-            *args: object,
-            _real: object = real_launch,
-            **kwargs: object,
-        ) -> int:
-            kwargs.setdefault("enable_auditor", False)
-            return _real(*args, **kwargs)  # type: ignore[operator]
-
-        monkeypatch.setattr(module, "launch_opencode", launch)
 
 
 def _base_args(tmp_path: Path) -> list[str]:
@@ -58,10 +38,6 @@ def _write_fake_opencode(tmp_path: Path, exit_code: int = 7) -> tuple[Path, Path
     fake = tmp_path / "opencode.cmd"
     fake.write_text(
         "@echo off\r\n"
-        'if "%~1"=="--version" (\r\n'
-        "  echo opencode 2.4.5\r\n"
-        "  exit /b 0\r\n"
-        ")\r\n"
         f'cd > "{cwd_file}"\r\n'
         f'echo %* > "{args_file}"\r\n'
         f"exit /b {exit_code}\r\n",

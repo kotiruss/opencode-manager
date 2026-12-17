@@ -2,7 +2,7 @@
 setlocal
 chcp 65001 >nul 2>&1
 set "PYTHONUTF8=1"
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 set "PY="
 py -3.11 --version >nul 2>&1 && set "PY=py -3.11"

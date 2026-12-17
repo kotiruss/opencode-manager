@@ -10,15 +10,12 @@ deny. Review the content, then copy it manually from the project root.
 Copy-Item docs\proposed\AGENTS.project.md AGENTS.md
 
 New-Item -ItemType Directory -Force .opencode\agents | Out-Null
-New-Item -ItemType Directory -Force .opencode\skills\opm-auditor-review | Out-Null
 
 Copy-Item docs\proposed\deep-reviewer.md .opencode\agents\deep-reviewer.md
-Copy-Item docs\proposed\opm-auditor-review.SKILL.md `
-  .opencode\skills\opm-auditor-review\SKILL.md
 ```
 
-After copying, restart OpenCode or reload the session so the new agent and
-skill are discovered.
+After copying, restart OpenCode or reload the session so the new agent is
+discovered.
 
 ## Already active
 

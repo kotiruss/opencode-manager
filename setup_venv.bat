@@ -64,7 +64,7 @@ if errorlevel 1 (
 )
 
 echo [4/4] Checking installation ...
-"%VENV_PY%" -c "from importlib.metadata import version; print('textual', version('textual')); print('rich', version('rich')); print('python-dotenvx', version('python-dotenvx'))"
+"%VENV_PY%" -c "from importlib.metadata import version; print('textual', version('textual')); print('rich', version('rich'))"
 if errorlevel 1 (
     echo [ERROR] TUI dependencies are not importable.
     pause

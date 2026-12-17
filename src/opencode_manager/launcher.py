@@ -9,12 +9,6 @@ import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from .auditor import (
-    AuditorRuntime,
-    AuditorSetupError,
-    remove_global_plugin,
-)
-from .harness_timer import start_after_launch
 from .processes import ProcessTree
 from .terminal_state import (
     install_exit_cleanup,
@@ -36,20 +30,6 @@ CMD_UNSAFE_CHARS = frozenset("&|<>^%")
 OPENCODE_CLI_CONFIG_CONTENT_ENV = "OPENCODE_CLI_CONFIG_CONTENT"
 SAFE_APP_EXIT = "ctrl+d,<leader>q"
 WINDOWS_CREATE_NEW_PROCESS_GROUP = 0x00000200
-AUDITOR_MINIMUM_OPENCODE_VERSION = (2, 4, 5)
-OPENCODE_VERSION_RE = re.compile(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?")
-OPM_REQUIRED_POLICIES = (
-    {
-        "action": "experimental.tool.auto",
-        "resource": "shell:*",
-        "effect": "deny",
-    },
-    {
-        "action": "experimental.permission.save",
-        "resource": "*",
-        "effect": "deny",
-    },
-)
 
 
 class OpencodeNotFoundError(Exception):
@@ -138,17 +118,8 @@ def build_command(binary: str, extra_args: Sequence[str] = ()) -> list[str]:
     return [binary, *extra_args]
 
 
-def safe_cli_config_content(
-    existing: str | None, *, enable_auditor: bool = True
-) -> str:
-    """Добавляет временные настройки выхода и, при аудиторе, approval-политики.
-
-    Остальные настройки пользователя сохраняются. OPM managed policies
-    дописываются последними, чтобы требовать новое подтверждение для каждого
-    shell tool call и игнорировать ранее сохранённые shell approvals. Когда
-    аудитор отключён, эти политики не добавляются: иначе OpenCode требовал бы
-    решение, которое некому принять.
-    """
+def safe_cli_config_content(existing: str | None) -> str:
+    """Добавляет временные настройки выхода, сохраняя остальные настройки."""
 
     config: dict[str, object] = {}
     if existing:
@@ -178,78 +149,7 @@ def safe_cli_config_content(
     keybinds.pop("app_exit", None)
     keybinds["app.exit"] = SAFE_APP_EXIT
     config["keybinds"] = keybinds
-
-    # Fresh shell permission decisions are required by OpenCode itself. The
-    # permission.save policy uses resource "*" because this managed action
-    # controls saving approvals, not the shell resource being approved. The
-    # tool.auto policy is scoped to shell:*. Together they skip saved grants,
-    # hide "Allow always", and mark each shell request metadata.required so
-    # --auto cannot approve it silently. Append after existing policies.
-    if enable_auditor:
-        policies = config.get("policies")
-        if not isinstance(policies, list):
-            policies = []
-        policies = [item for item in policies if isinstance(item, dict)]
-        policies.extend(dict(rule) for rule in OPM_REQUIRED_POLICIES)
-        config["policies"] = policies
     return json.dumps(config, ensure_ascii=False)
-
-
-
-def read_opencode_version(
-    binary: str,
-    *,
-    env: Mapping[str, str],
-    cwd: Path,
-) -> tuple[int, int, int]:
-    """Read the OpenCode version without starting a session. Fail closed."""
-    try:
-        version_command = [binary, "--version"]
-        if os.name == "nt" and Path(binary).suffix.lower() in FALLBACK_SUFFIXES:
-            version_command = [WINDOWS_SHELL, "/d", "/c", *version_command]
-        completed = subprocess.run(
-            version_command,
-            cwd=str(cwd),
-            env=dict(env),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise LaunchError(
-            "Не удалось проверить версию OpenCode; запуск аудитора отменён "
-            f"({type(exc).__name__})."
-        ) from None
-
-    output = f"{completed.stdout or ''}\n{completed.stderr or ''}"
-    match = OPENCODE_VERSION_RE.search(output)
-    if completed.returncode != 0 or match is None:
-        raise LaunchError(
-            "Не удалось определить версию OpenCode. Для безопасного ASK "
-            "аудитор требует OpenCode 2.4.5 или новее."
-        )
-    return tuple(int(part) for part in match.groups())
-
-
-def _require_supported_opencode_version(
-    binary: str,
-    *,
-    env: Mapping[str, str],
-    cwd: Path,
-) -> tuple[int, int, int]:
-    version = read_opencode_version(binary, env=env, cwd=cwd)
-    if version < AUDITOR_MINIMUM_OPENCODE_VERSION:
-        actual = ".".join(str(part) for part in version)
-        required = ".".join(str(part) for part in AUDITOR_MINIMUM_OPENCODE_VERSION)
-        raise LaunchError(
-            f"Для обязательного подтверждения shell-команд нужен OpenCode "
-            f"{required} или новее; обнаружена версия {actual}. "
-            "Старая версия может автоматически подтверждать ASK."
-        )
-    return version
 
 
 def _check_cmd_args(command: list[str]) -> None:
@@ -317,7 +217,6 @@ def _run(
     cwd: Path,
     env: Mapping[str, str],
     on_start: Callable[[], None] | None = None,
-    auditor: AuditorRuntime | None = None,
 ) -> int:
     install_exit_cleanup()
     prepare_terminal()
@@ -328,16 +227,6 @@ def _run(
         raise
     with process:
         try:
-            if (
-                auditor is not None
-                and auditor.enabled
-                and not auditor.wait_plugin_ready(process)
-            ):
-                process.kill()
-                raise LaunchError(
-                    "Плагин OPM-аудитора не подтвердил готовность. "
-                    "OpenCode остановлен: запуск без перехвата ASK запрещён."
-                )
             _notify_started(on_start)
             return process.wait()
         except BaseException:
@@ -363,85 +252,19 @@ def launch_opencode(
     extra_args: Sequence[str] = (),
     env: Mapping[str, str] | None = None,
     on_start: Callable[[], None] | None = None,
-    enable_auditor: bool | None = None,
 ) -> int:
     if not project_path.is_dir():
         raise LaunchError(f"Папка проекта не найдена: {project_path}")
     environment = dict(os.environ if env is None else env)
-    use_auditor = False if enable_auditor is None else enable_auditor
-    # OPM never forwards credentials/private keys from its own environment to OpenCode.
-    for secret_name in list(environment):
-        normalized_name = secret_name.upper()
-        if (
-            normalized_name in {"OPENROUTER_API_KEY", "DOTENV_PRIVATE_KEY"}
-            or normalized_name.startswith("DOTENV_PRIVATE_KEY_")
-            or normalized_name.startswith("OPM_AUDITOR_")
-            or normalized_name.startswith("OPM_GEMINI_")
-        ):
-            environment.pop(secret_name, None)
     environment[OPENCODE_CLI_CONFIG_CONTENT_ENV] = safe_cli_config_content(
-        environment.get(OPENCODE_CLI_CONFIG_CONTENT_ENV),
-        enable_auditor=use_auditor,
+        environment.get(OPENCODE_CLI_CONFIG_CONTENT_ENV)
     )
     resolved = resolve_opencode_binary(binary, env=environment)
     command = build_command(resolved, extra_args)
     _check_cmd_args(command)
 
-    # OPM's required-approval policies rely on OpenCode 2.4.5+, whose native
-    # auto-approve path respects metadata.required. Never silently downgrade.
-    if use_auditor:
-        _require_supported_opencode_version(
-            resolved, env=environment, cwd=project_path
-        )
-    else:
-        try:
-            remove_global_plugin(environment)
-        except Exception:
-            logger.warning(
-                "Не удалось убрать плагин OPM при отключённом аудиторе",
-                exc_info=True,
-            )
-
     label = project_name or project_path.name
     print(f"Запуск opencode в проекте «{label}» ({project_path})", flush=True)
     logger.info("Запуск opencode: cwd=%s, extra_args=%d", project_path, len(extra_args))
 
-    auditor: AuditorRuntime | None = None
-    if use_auditor:
-        try:
-            auditor = AuditorRuntime(environment)
-            environment.update(auditor.start())
-            logger.info(
-                "OPM auditor prepared: enabled=%s, model=%s, api_key_available=%s, "
-                "reasoning=%s, auto_allow_low=%s, auto_reject_sec=%s, "
-                "cooldown_sec=%s, benchmark_every=%s, rate_limit_retry_sec=%s, "
-                "gemini_keys=%s, gemini_models=%s, gemini_queue_threshold=%s",
-                auditor.enabled,
-                auditor.settings.model,
-                bool(auditor.settings.api_key),
-                auditor.settings.reasoning or "off",
-                auditor.settings.auto_allow_low,
-                auditor.settings.auto_reject_seconds,
-                auditor.settings.cooldown_seconds,
-                auditor.settings.benchmark_every,
-                auditor.settings.rate_limit_retry_seconds,
-                len(auditor.settings.gemini_api_keys),
-                len(auditor.settings.gemini_models),
-                auditor.settings.gemini_queue_threshold,
-            )
-        except AuditorSetupError as exc:
-            raise LaunchError(f"Не удалось подготовить аудит команд: {exc}") from exc
-
-    try:
-        # The optional PI Harness intermission is scheduled here, in the one funnel
-        # every launch goes through. It is off unless scripts/pi-harness-timer.json
-        # says "enabled": true, and it never raises, so a missing animation cannot
-        # disturb an already running opencode.
-        def started() -> None:
-            start_after_launch()
-            _notify_started(on_start)
-
-        return _run(command, project_path, environment, started, auditor)
-    finally:
-        if auditor is not None:
-            auditor.close()
+    return _run(command, project_path, environment, on_start)
