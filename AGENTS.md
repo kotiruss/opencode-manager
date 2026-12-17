@@ -37,25 +37,26 @@ Repository: `https://github.com/kotiruss/opencode-manager` (private). GitHub is 
 - A task that needs to leave scope — stop and name the access required.
 
 ## Branches
-- `main` is the truth everyone sees; `vm` is the agent's working branch in the VM.
+- `main` is the truth and the **only working branch**: work, commit, push and release
+  happen there. The agent has no separate branch.
+- `vm` is a historical leftover equal to `main` and unused. Branches are never created,
+  deleted or renamed.
 - Start:
   ```
   git checkout main
   git pull --ff-only origin main
-  git checkout vm            # if missing: git checkout -b vm
-  git merge --ff-only main
   ```
-- Work only in `vm`.
-- Finish — **merge into `main` yourself, no pull request, no waiting for the human**:
+- The tree must stand on `main` before start. Leaving for another branch "to work
+  separately" is forbidden. Wrong branch — fix with `git checkout main` before work,
+  not with a merge.
+- Finish — **commit and push straight into `main`**, no pull request, no waiting:
   ```
-  git checkout main
-  git merge --ff-only vm
   git push origin main
-  git checkout vm
   ```
 - `--ff-only` fails (someone pushed to `main`) — stop and report. Merge commits, manual
-  conflicts, `rebase`, `--force` are forbidden.
-- Never a pull request: no `gh pr`. Branches are never deleted or renamed.
+  conflicts, `rebase`, `--force` forbidden; merging branches is no workaround, there is one
+  branch.
+- Never a pull request: no `gh pr`.
 
 ## Git
 - One finished step = one commit: `git add -A && git commit -m "<what was done>"`.
@@ -88,7 +89,7 @@ Stricter than above; violation = stop and ask.
 
 ## Release is mandatory
 Every finished change ends with a release. Order:
-**edit → tests → commit → push `vm` → merge into `main` → release**.
+**edit → tests → commit → push `main` → release**.
 - Never before the edit, on a dirty tree or with failing tests.
 - One release = one label `YY_MMDD_HHMM` (e.g. `26_1207_2241`): tag, title, zip name.
 - From the project directory, on `main`:
