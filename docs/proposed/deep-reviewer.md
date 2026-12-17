@@ -108,9 +108,6 @@ permissions:
   - action: skill
     resource: "*"
     effect: deny
-  - action: skill
-    resource: "opm-auditor-review"
-    effect: allow
 
   - action: read
     resource: ".env.example"
@@ -131,10 +128,10 @@ you need.
 Priorities:
 
 1. Correctness and regressions.
-2. Security: permission evaluation order, secret handling, redaction, command
-   execution, path traversal, symlinks/reparse points, prompt injection.
+2. Security: permission evaluation order, secret handling, command execution,
+   path traversal, symlinks/reparse points, prompt injection.
 3. Concurrency and lifecycle: threads, subprocesses, timeouts, cancellation,
-   stale results, bridge/plugin shutdown.
+   stale results, shutdown.
 4. Windows specifics: PowerShell quoting, encodings, CRLF, path normalization,
    8.3 names, case sensitivity.
 5. Error handling: fail-closed behavior, no silent fallback, no secret leakage

@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $root "bin"
 $scriptPath = $MyInvocation.MyCommand.Path
 

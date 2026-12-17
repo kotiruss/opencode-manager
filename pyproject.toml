@@ -11,7 +11,6 @@ requires-python = ">=3.11"
 dependencies = [
     "rich==15.0.0",
     "textual==8.2.8",
-    "python-dotenvx==3.1.9",
 ]
 
 [project.optional-dependencies]
@@ -23,9 +22,6 @@ opm = "opencode_manager.__main__:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["opencode_manager*"]
-
-[tool.setuptools.package-data]
-opencode_manager = ["plugins/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -250,51 +250,42 @@
   and move completed tasks here with date, changes, files, tests, and
   follow-up notes.
 
-### 2026-12-13 — optional pi-harness intermission timer
+### 2026-12-17 — remove the command auditor
 
-- Added `scripts/pi-harness-timer.py` and `scripts/pi-harness-timer.json`:
-  a full-screen always-on-top countdown that covers OPM and closes itself.
-  It is a joke, not a lock: no process is killed, no API is called, and the
-  mouse keeps working.
-- Disabled by default. The script exits immediately unless the config next to
-  it says `"enabled": true`; a missing, unreadable or malformed config also
-  counts as disabled. `--status` prints the effective settings.
-- The window ignores Escape, Alt+F4 and the close button, beeps once per
-  second, and shows two clickable links: the opencode-manager repository and
-  the pi-project-manager repository.
-- Files: `scripts/pi-harness-timer.py`, `scripts/pi-harness-timer.json`,
-  `scripts/README.md`, `changelog.md`.
-- Verification: `python -m py_compile` clean; run with the shipped config
-  exits 0 without showing a window; run with `enabled: true` for 8 seconds
-  showed both links and closed itself; `pytest -q` unchanged.
-- Follow-up: the timer is intentionally not wired into OPM startup.
+- Removed the OPM command auditor completely: `src/opencode_manager/auditor*.py`,
+  the OpenCode permission plugin, auditor tests, `scripts/gemini_speed_probe.py`
+  and the auditor review skill.
+- `launcher.py` no longer loads auditor settings, installs/removes the global
+  plugin, checks the OpenCode version or injects approval policies. It only
+  keeps the temporary exit keybind overlay for OpenCode.
+- Dropped the `python-dotenvx` dependency and plugin package data from
+  `pyproject.toml`; setup no longer checks Dotenvx.
+- Rewrote `README.md` around the project manager/launcher and removed auditor
+  instructions from `docs/`.
+- Verification: `pytest -q` — 211 passed; `ruff check src tests` — clean.
 
-### OPM-011 — intermission timer actually starts with OPM
+### 2026-12-17 — cleanup objective junk
 
-- The timer from OPM-010's follow-up ("intentionally not wired into OPM
-  startup") was unreachable in practice: with `"enabled": true` in
-  `scripts/pi-harness-timer.json` OPM started as usual and nothing covered the
-  screen. Nothing in `src/`, `bin/` or the `.bat` files referenced the script.
-- `src/opencode_manager/harness_timer.py` (new): reads the config (only an
-  explicit `"enabled": true` counts, anything else means off), and about a
-  second after a successful launch spawns `scripts/pi-harness-timer.py` with the
-  same interpreter, detached (`DETACHED_PROCESS` + `CREATE_NEW_PROCESS_GROUP`),
-  with DEVNULL stdio and OPM's environment minus anything that looks like a
-  credential. Failures are logged, never raised: a missing animation must not
-  disturb a running opencode.
-- `launcher.py`: the hook sits in `launch_opencode`, the one funnel every launch
-  path uses (CLI `opm launch` and the TUI), inside the guarded `on_start` — i.e.
-  only after the process really spawned, not when the launch failed.
-- `scripts/pi-harness-timer.py`: ruff was failing on it since it was added
-  (17 errors: `%`-format, long lines, unused variable). Formatting only, no
-  behaviour change; `ruff check .` is green again.
-- Docs: `README.md` (short section), `scripts/README.md` (who starts it).
-- Files: `src/opencode_manager/harness_timer.py`,
-  `src/opencode_manager/launcher.py`, `scripts/pi-harness-timer.py`,
-  `tests/unit/test_harness_timer.py`, `tests/unit/test_launcher.py`,
-  `README.md`, `scripts/README.md`, `changelog.md`.
-- Verification: `scripts/verify.ps1` — 397 passed, 5 skipped, ruff clean.
-  Live: `opm launch` with `"enabled": true` and a fake opencode that waits —
-  the countdown appeared ~1 s after launch (screenshot in `logs/screenshots/`),
-  and no window appeared with `"enabled": false`. Shipped config is unchanged
-  (`enabled: false`, `seconds: 30`).
+- Removed root release archives (`opm.zip`, `opencode manager opm.zip`) and
+  misleading empty `.env.example`.
+- Removed leftover auditor runtime data (`data/state/auditor_*.json*`).
+- Removed unused template directories `data/db`, `data/media`, `data/temp`;
+  `data/README.md` now documents only `state/` and `logs/`.
+- Removed generated caches, bytecode, old launcher runtime versions/pointers
+  and logs. Kept real user data (`data/state/projects.json*`).
+- `.gitignore` now ignores `*.zip` and no longer lists removed template dirs.
+- Verification: `pytest -q` — 211 passed; `ruff check src tests` — clean.
+
+### 2026-12-17 — reorganize scripts
+
+- Removed the leftover full-screen countdown feature completely, including its
+  scripts, runtime module, tests, docs and historical changelog entries.
+- `launcher.py` no longer imports or schedules it; `launch_opencode` passes
+  `on_start` straight to `_run`.
+- Moved root developer utilities into `scripts/`: `test.bat` (now runs from
+  the project root) and `install.ps1` (now resolves `bin/` from its parent
+  folder). User-facing entrypoints stay at the root.
+- Rewrote `scripts/README.md` to document `install.ps1`, `test.bat` and
+  `verify.ps1`; updated `README.md` and `docs/proposed/AGENTS.project.md`.
+- Verification: `pytest -q` — 190 passed; `ruff check src tests` — clean;
+  `scripts/install.ps1` without arguments reports the correct `bin` path.

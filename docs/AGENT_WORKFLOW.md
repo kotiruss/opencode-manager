@@ -5,13 +5,12 @@ automatic installation of third-party `SKILL.md` files.
 
 ## Status
 
-`scripts/verify.ps1` and this document are already active. The files `AGENTS.md`,
-`.opencode/agents/deep-reviewer.md` and
-`.opencode/skills/opm-auditor-review/SKILL.md` are prepared in `docs/proposed/`:
+`scripts/verify.ps1` and this document are already active. The files `AGENTS.md`
+and `.opencode/agents/deep-reviewer.md` are prepared in `docs/proposed/`:
 the active rules forbid the agent to edit `*AGENTS.md` and `*.opencode/*`.
 They must be copied manually; the exact commands are in
-`docs/proposed/README.md`. Until the copy is done, the reviewer and the skill
-will not be discovered.
+`docs/proposed/README.md`. Until the copy is done, the reviewer will not be
+discovered.
 
 ## Components
 
@@ -19,14 +18,13 @@ will not be discovered.
 | --- | --- |
 | `AGENTS.md` | Project rules, definition of done, objective escalation triggers |
 | `.opencode/agents/deep-reviewer.md` | Read-only reviewer on a separate model |
-| `.opencode/skills/opm-auditor-review/SKILL.md` | Auditor and permission invariants |
 | `scripts/verify.ps1` | Deterministic gate: pytest + ruff |
 
 ## How it works
 
 1. The main agent receives a task and works in the usual mode.
-2. Before touching the auditor, the permission plugin, the launcher, or
-   processes, it loads the `opm-auditor-review` skill.
+2. Before touching the launcher, processes, path handling or other
+   security-sensitive code, it follows the rules in `AGENTS.md`.
 3. If a trigger from `AGENTS.md` fires, it calls the `deep-reviewer` subagent and
    passes the goal, the diff and the test output.
 4. The reviewer only reads code and returns findings with `file:line`.
@@ -36,11 +34,10 @@ will not be discovered.
 ## Triggers
 
 - tests failing again after one fix attempt;
-- changes to `auditor*`, the permission plugin, `launcher.py`, `processes.py`,
-  `config/paths.py`, permission rules;
+- changes to `launcher.py`, `processes.py`, `config/paths.py` or permission rules;
 - a diff over 3 files or 150 lines;
 - concurrency, processes, timeouts, cancellation, race conditions;
-- security: commands, paths, redaction, secrets, permissions;
+- security: command execution, path checks, secrets, permissions;
 - the root cause is still unclear after one pass;
 - a direct request from a human.
 
@@ -72,7 +69,7 @@ exit code means the task is not ready.
 ## Limitations
 
 - The reviewer does not edit files and does not run commands. This rules out
-  competing edits and bypassing the permission auditor.
+  competing edits and bypassing the review process.
 - Reviewer findings are not truth: they must be verified against the code and the
   tests.
 - Delegation costs money and time. That is why it is tied to objective triggers
