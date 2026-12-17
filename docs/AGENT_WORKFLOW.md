@@ -5,31 +5,34 @@ automatic installation of third-party `SKILL.md` files.
 
 ## Status
 
-`scripts/verify.ps1` and this document are already active. The files `AGENTS.md`
-and `.opencode/agents/deep-reviewer.md` are prepared in `docs/proposed/`:
-the active rules forbid the agent to edit `*AGENTS.md` and `*.opencode/*`.
-They must be copied manually; the exact commands are in
-`docs/proposed/README.md`. Until the copy is done, the reviewer will not be
-discovered.
+`AGENTS.md`, `scripts/verify.ps1` and this document are active at the repository
+root. The reviewer draft `docs/proposed/deep-reviewer.md` is **not installed**:
+until it is copied to `.opencode/agents/deep-reviewer.md` (see
+`docs/proposed/README.md`), the reviewer will not be discovered.
+
+`docs/proposed/AGENTS.project.md` is an obsolete draft and must not be copied over
+the active `AGENTS.md` without an explicit decision.
 
 ## Components
 
 | File | Purpose |
 | --- | --- |
-| `AGENTS.md` | Project rules, definition of done, objective escalation triggers |
-| `.opencode/agents/deep-reviewer.md` | Read-only reviewer on a separate model |
-| `scripts/verify.ps1` | Deterministic gate: pytest + ruff |
+| `AGENTS.md` | Active project rules, definition of done, objective escalation triggers |
+| `scripts/verify.ps1` | Gate script: pytest + ruff check . (currently red on pre-existing `launcher/` ruff errors) |
+| `docs/proposed/deep-reviewer.md` | Draft read-only reviewer, not installed |
 
 ## How it works
 
 1. The main agent receives a task and works in the usual mode.
 2. Before touching the launcher, processes, path handling or other
    security-sensitive code, it follows the rules in `AGENTS.md`.
-3. If a trigger from `AGENTS.md` fires, it calls the `deep-reviewer` subagent and
-   passes the goal, the diff and the test output.
+3. If a trigger from `AGENTS.md` fires and the reviewer is installed, it calls the
+   `deep-reviewer` subagent and passes the goal, the diff and the test output; if the
+   reviewer is not installed, state that it is unavailable.
 4. The reviewer only reads code and returns findings with `file:line`.
 5. The main agent makes the fixes itself and runs the gate.
-6. A task counts as done only with green `pytest` and `ruff`.
+6. A task counts as done with green `pytest` and no new `ruff` failures relative to the
+   baseline (see Status for the pre-existing `launcher/` errors).
 
 ## Triggers
 
@@ -64,7 +67,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 ```
 
 The script runs `pytest -q` and `ruff check .` from the project root. A non-zero
-exit code means the task is not ready.
+exit code means the task is not ready. At the moment `pytest` is green, but full
+`ruff check .` still reports pre-existing style errors in `launcher/`; `ruff check
+src tests` is clean.
 
 ## Limitations
 

@@ -1,7 +1,7 @@
 ---
 description: Independent read-only code review for OPM. Use for security-sensitive, multi-file, concurrency, process-lifecycle, or repeated-failure changes.
 mode: subagent
-model: openrouter/deepseek/deepseek-v4.1-flash-1017
+model: openrouter/deepseek/deepseek-v4.1-flash-1214
 steps: 16
 permissions:
   - action: edit
@@ -108,13 +108,6 @@ permissions:
   - action: skill
     resource: "*"
     effect: deny
-
-  - action: read
-    resource: ".env.example"
-    effect: allow
-  - action: read
-    resource: "*/.env.example"
-    effect: allow
 ---
 
 You are an independent, read-only reviewer for the OpenCode Manager (OPM)
