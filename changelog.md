@@ -308,3 +308,21 @@
   updated the model id to `deepseek-v4.1-flash-1214`.
 - Verification: `pytest -q -p no:cacheprovider` — 190 passed; `ruff check src tests` —
   clean; no remaining stale `.md` claims in the active docs.
+
+### 2027-01-01 — add six project skills
+
+- Added six reusable project skills under `skills/`:
+  `windows-job-object-terminal-cleanup.md`, `atomic-json-state-with-backups.md`,
+  `portable-windows-path-input.md`, `tkinter-picker-in-subprocess-for-tui.md`,
+  `layout-independent-russian-hotkeys.md`, `windows-cmd-shim-safe-spawn.md`.
+- Added `skills/README.md` with apply triggers, universal benefit notes and
+  verification references for every skill. The same files and index entries were
+  mirrored in the shared workspace skills directory.
+- Files: `skills/README.md`, `skills/windows-job-object-terminal-cleanup.md`,
+  `skills/atomic-json-state-with-backups.md`, `skills/portable-windows-path-input.md`,
+  `skills/tkinter-picker-in-subprocess-for-tui.md`,
+  `skills/layout-independent-russian-hotkeys.md`,
+  `skills/windows-cmd-shim-safe-spawn.md`, `changelog.md`.
+- Verification: `python -m compileall -q src tests` — exit 0; `pytest -q` from
+  `.venv` — 190 passed.
+- Follow-up: none.
